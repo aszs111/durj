@@ -336,6 +336,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloudChanged() { cloudVersion++ }
     fun cloudFiles(): List<CloudFile> = cloud[cloudSrc] ?: emptyList()
+
+    /** Folder view for clouds (like the phone): true = browse folders, false = flat list. */
+    var cloudBrowse by mutableStateOf(true)
+    /** folder (lower-case path, "" = root) → its sub-folders (display paths); folder stats (files, size). */
+    class CloudTree(val dirs: Map<String, List<String>>, val stats: Map<String, Pair<Int, Long>>)
+    private val treeCache = HashMap<Src, Pair<List<CloudFile>, CloudTree>>()
+
+    fun cloudTree(): CloudTree {
+        val list = cloudFiles()
+        treeCache[cloudSrc]?.let { (l, t) -> if (l === list) return t }
+        val dirs = HashMap<String, MutableSet<String>>(); val cnt = HashMap<String, Int>(); val size = HashMap<String, Long>()
+        for (f in list) {
+            var cur = f.item.path.substringBeforeLast('/', "")
+            var depth = 0
+            while (cur.isNotEmpty() && depth++ < 50) {
+                val k = cur.lowercase()
+                cnt[k] = (cnt[k] ?: 0) + 1; size[k] = (size[k] ?: 0L) + f.item.size
+                val parent = cur.substringBeforeLast('/', "")
+                dirs.getOrPut(parent.lowercase()) { HashSet() }.add(cur)
+                cur = parent
+            }
+        }
+        val t = CloudTree(dirs.mapValues { (_, v) -> v.distinctBy { it.lowercase() }.sortedBy { it.substringAfterLast('/').lowercase() } },
+            cnt.mapValues { (k, v) -> v to (size[k] ?: 0L) })
+        treeCache[cloudSrc] = list to t
+        return t
+    }
     private fun cloudById() = cloudFiles().associateBy { it.item.id }
 
     fun loadCloud(s: Src = cloudSrc) = viewModelScope.launch {
@@ -349,7 +376,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloudVisible(): List<CloudFile> {
         val q = query.trim().lowercase()
-        val dir = cloudFolder?.lowercase()
+        val dir = (cloudFolder ?: if (cloudBrowse) "" else null)?.lowercase()
         val base = cloudFiles().filter { (dir == null || it.item.path.substringBeforeLast('/').lowercase() == dir) &&
             (cat == "الكل" || it.item.cat == cat) && (q.isEmpty() || it.item.name.lowercase().contains(q)) }
         val c: Comparator<CloudFile> = when (sortBy) {

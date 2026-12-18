@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -78,6 +80,16 @@ fun CloudPane(vm: MainViewModel) {
         ai != null -> { val m = vm.cloudFiles().associateBy { it.item.id }; ai.mapNotNull { m[it.id] }.map { -1 to it } }
         else -> vm.cloudVisible().map { -1 to it }
     }
+    val browsing = vm.cloudBrowse && dups == null && ai == null
+    val dirRows: List<String> = if (!browsing) emptyList() else {
+        val t = vm.cloudTree()
+        val d = t.dirs[(vm.cloudFolder ?: "").lowercase()] ?: emptyList()
+        if (vm.sortBy == com.aszs111.durj.SortBy.SIZE) d.sortedByDescending { t.stats[it.lowercase()]?.second ?: 0L } else d
+    }
+    if (browsing && vm.cloudFolder != null) androidx.activity.compose.BackHandler {
+        vm.cloudFolder = vm.cloudFolder!!.substringBeforeLast('/', "").ifEmpty { null }
+    }
+    val total = dirRows.size + rows.size
     var confirmDel by remember { mutableStateOf(false) }
     // a Drive target arrives as "id:<fileId>": find its folder once the list is loaded
     LaunchedEffect(vm.cloud, vm.highlight) {
@@ -89,7 +101,7 @@ fun CloudPane(vm: MainViewModel) {
     LaunchedEffect(rows.size, vm.highlight) {
         val h = vm.highlight ?: return@LaunchedEffect
         val i = rows.indexOfFirst { it.second?.item?.path.equals(h, true) }
-        if (i >= 0) state.scrollToItem(maxOf(0, i - 2))
+        if (i >= 0) state.scrollToItem(maxOf(0, dirRows.size + i - 2))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -100,7 +112,12 @@ fun CloudPane(vm: MainViewModel) {
             TextButton({ CloudPrefs.disconnect(ctx, s); vm.cloudChanged() }) { Text("فصل الحساب") }
         }
         vm.cloudLoading?.let { Progress("جارٍ جلب قائمة ${s.label}… $it", null) }
-        vm.cloudFolder?.let { dir -> FolderBar("${s.label}:${dir.ifEmpty { "/" }}",
+        if (dups == null && ai == null) Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(vm.cloudBrowse, { vm.cloudBrowse = true; vm.cat = "الكل" }, label = { Text("📁 المجلدات") })
+            FilterChip(!vm.cloudBrowse, { vm.cloudBrowse = false; vm.cloudFolder = null }, label = { Text("كل الملفات") })
+        }
+        if (browsing) CloudBreadcrumb(s.label, vm.cloudFolder) { vm.cloudFolder = it; vm.highlight = null }
+        else vm.cloudFolder?.let { dir -> FolderBar("${s.label}:${dir.ifEmpty { "/" }}",
             onUp = { vm.cloudFolder = dir.substringBeforeLast('/', "").ifEmpty { null } },
             onClose = { vm.cloudFolder = null; vm.highlight = null }) }
         vm.transfer?.let { Progress(it, null) }
@@ -117,19 +134,24 @@ fun CloudPane(vm: MainViewModel) {
                 TextButton({ vm.clearCloudDups() }) { Text("رجوع للقائمة") }
             }
         }
-        if (dups == null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (dups == null && !browsing) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val counts = all.groupingBy { it.item.cat }.eachCount()
             (listOf("الكل") + Cats.all.filter { (counts[it] ?: 0) > 0 }).forEach { c ->
                 FilterChip(vm.cat == c, { vm.cat = c }, label = { Text(if (c == "الكل") "الكل" else "$c ${counts[c]}") })
             }
         }
         if (dups != null && dups.isEmpty()) Text("لا توجد ملفات مكررة في ${s.label} 👌", Modifier.padding(20.dp))
-        if (dups == null && rows.isEmpty() && vm.cloudLoading == null && vm.cloudFiles().isNotEmpty()) Column(Modifier.padding(16.dp)) {
+        if (dups == null && total == 0 && vm.cloudLoading == null && vm.cloudFiles().isNotEmpty()) Column(Modifier.padding(16.dp)) {
             Text(if (vm.query.isNotBlank()) "لا يوجد في ${s.label} ملف في اسمه «${vm.query}»." else "لا توجد نتائج لهذا البحث أو التصفية.")
             OutlinedButton({ vm.query = ""; vm.clearAi(); vm.cat = "الكل"; vm.cloudFolder = null }, Modifier.padding(top = 8.dp)) { Text("مسح البحث وعرض كل الملفات") }
         }
         androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-        LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.cloudSel, { i -> rows.getOrNull(i)?.second?.item?.id }) { vm.cloudSel = it }, state = state) {
+        LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.cloudSel, { i -> rows.getOrNull(i - dirRows.size)?.second?.item?.id }) { vm.cloudSel = it }, state = state) {
+            items(dirRows.size, key = { i -> "d" + dirRows[i] }) { i ->
+                val d = dirRows[i]
+                FolderRow(d.substringAfterLast('/'), vm.cloudTree().stats[d.lowercase()]) { vm.cloudFolder = d; vm.highlight = null }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            }
             items(rows.size, key = { i -> rows[i].second?.item?.id?.let { "c$it" } ?: "h${rows[i].first}" }) { i ->
                 val (gi, f) = rows[i]
                 if (f == null) {
@@ -145,7 +167,7 @@ fun CloudPane(vm: MainViewModel) {
                 }
             }
         }
-        FastScroller(state, rows.size) { i -> sortLabel(rows.getOrNull(i)?.second?.item, vm.sortBy) }
+        FastScroller(state, total) { i -> if (i < dirRows.size) dirRows[i].substringAfterLast('/').take(1) else sortLabel(rows.getOrNull(i - dirRows.size)?.second?.item, vm.sortBy) }
         }
         if (vm.cloudSel.isNotEmpty()) {
             val m = all.associateBy { it.item.id }
@@ -237,4 +259,23 @@ fun UploadDialog(vm: MainViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+}
+
+
+/** 🏠 › Dropbox › folder › sub-folder — each part is clickable. */
+@Composable
+fun CloudBreadcrumb(label: String, dir: String?, go: (String?) -> Unit) {
+    val parts = (dir ?: "").split('/').filter { it.isNotEmpty() }
+    val scroll = rememberScrollState()
+    LaunchedEffect(dir) { scroll.scrollTo(scroll.maxValue) }
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).horizontalScroll(scroll).padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("☁ $label", Modifier.clickable { go(null) }.padding(horizontal = 6.dp), fontWeight = if (parts.isEmpty()) FontWeight.Bold else FontWeight.Normal)
+        var acc = ""
+        parts.forEachIndexed { i, p ->
+            acc = "$acc/$p"; val target = acc
+            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(p, Modifier.clickable { go(target) }.padding(horizontal = 6.dp), fontWeight = if (i == parts.lastIndex) FontWeight.Bold else FontWeight.Normal)
+        }
+    }
 }
