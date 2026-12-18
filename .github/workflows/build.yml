@@ -24,11 +24,13 @@ jobs:
         env:
           KS: ${{ secrets.DURJ_KEYSTORE }}
         run: |
-          if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/durj.keystore; echo "using fixed key"; else echo "no DURJ_KEYSTORE secret: debug key"; fi
+          if [ -n "$KS" ]; then echo "$KS" | tr -d '[:space:]' | base64 -d > app/durj.keystore; echo "using fixed key"; else echo "no DURJ_KEYSTORE secret: debug key"; fi
       - name: Build
         env:
-          DURJ_KS_PASS: ${{ secrets.DURJ_KS_PASS }}
+          RAW_PASS: ${{ secrets.DURJ_KS_PASS }}
         run: |
+          export DURJ_KS_PASS="$(printf '%s' "$RAW_PASS" | tr -d '[:space:]')"
+          echo "password length: ${#DURJ_KS_PASS}"
           set -o pipefail
           gradle assembleRelease --console=plain 2>&1 | tee build.log
       - name: Report errors
