@@ -16,6 +16,7 @@ jobs:
           gradle-version: "8.9"
       - name: Fetch Markazi Text font and stalkerware indicators
         run: |
+          mkdir -p app/src/main/res/font app/src/main/assets
           curl -fsSL -o app/src/main/res/font/markazi.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/markazitext/MarkaziText%5Bwght%5D.ttf"
           cp app/src/main/res/font/markazi.ttf app/src/main/assets/markazi.ttf
           curl -fsSL -o app/src/main/assets/stalkerware.yaml "https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/ioc.yaml" || echo "packages: []" > app/src/main/assets/stalkerware.yaml
