@@ -155,11 +155,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiBusy = true; aiError = null
         try {
             val labels = withContext(Dispatchers.IO) { ImageIndex.load(ctx) }
-            if (useGemini) {
-                val q: AiQuery = withContext(Dispatchers.IO) { Gemini.parseQuery(ctx, text, System.currentTimeMillis()) }
+            val viaGemini = if (useGemini) withContext(Dispatchers.IO) { runCatching { Gemini.parseQuery(ctx, text, System.currentTimeMillis()) } } else null
+            if (viaGemini?.isSuccess == true) {
+                val q: AiQuery = viaGemini.getOrThrow()
                 aiResult = AiSearch.apply(files, q, labels).sortedByDescending { it.date }
-                aiExplain = q.explain
+                aiExplain = "Gemini: " + q.explain
             } else {
+                // Gemini busy or unreachable: answer on the device instead of failing
+                viaGemini?.exceptionOrNull()?.let { aiError = "تعذّر Gemini الآن، فبحثتُ على الجهاز. (${it.message?.lineSequence()?.firstOrNull() ?: ""})" }
                 val (r, ex) = AiSearch.offline(files, text, labels)
                 aiResult = r.sortedByDescending { it.date }
                 aiExplain = "على الجهاز: $ex"

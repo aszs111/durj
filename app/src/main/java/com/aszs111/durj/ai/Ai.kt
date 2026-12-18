@@ -129,6 +129,7 @@ object Gemini {
             code == 404 -> "النموذج غير متاح لهذا المفتاح (404)."
             code == 429 && msg.contains("limit: 0", true) -> "هذا النموذج غير مسموح لمشروعك في المستوى المجاني."
             code == 429 -> "تجاوزت حد الطلبات مؤقتًا. انتظر دقيقة."
+            code == 503 || code == 500 || code == 502 || code == 504 -> "خوادم Gemini مزدحمة الآن، والمشكلة مؤقتة من جهة Google."
             else -> "خطأ من Gemini ($code)."
         }
         return "$ar\n$msg".trim()
@@ -155,7 +156,8 @@ object Gemini {
         if (candidates.isEmpty()) throw RuntimeException("لم أجد نموذج Gemini متاحًا لهذا المفتاح.")
         var lastErr = ""
         for (m in candidates) {
-            val (code, txt) = post(ctx, m, body)
+            var (code, txt) = post(ctx, m, body)
+            if (code in setOf(500, 502, 503, 504)) { Thread.sleep(1200); val r = post(ctx, m, body); code = r.first; txt = r.second }
             if (code in 200..299) {
                 if (chosen == "auto") AiPrefs.setPicked(ctx, m)
                 val cand = JSONObject(txt).optJSONArray("candidates")?.optJSONObject(0)
@@ -164,8 +166,10 @@ object Gemini {
             }
             lastErr = explain(code, txt)
             // try the next model only when this one is unavailable to the key
-            if (!(code == 404 || code == 403 && txt.contains("model", true) || code == 429 && txt.contains("limit: 0") || code == 400 && txt.contains("model", true))) break
-            if (chosen == "auto" && m == AiPrefs.picked(ctx)) AiPrefs.setPicked(ctx, "")
+            val tryNext = code == 404 || code in setOf(500, 502, 503, 504) || code == 403 && txt.contains("model", true) ||
+                code == 429 && txt.contains("limit: 0") || code == 400 && txt.contains("model", true)
+            if (!tryNext) break
+            if (chosen == "auto" && m == AiPrefs.picked(ctx) && code !in setOf(500, 502, 503, 504)) AiPrefs.setPicked(ctx, "")
         }
         throw RuntimeException(lastErr)
     }
