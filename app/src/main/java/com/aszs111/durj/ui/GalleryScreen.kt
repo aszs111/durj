@@ -57,6 +57,8 @@ fun GalleryScreen(vm: MainViewModel, openRule: Long?) {
     var ruleDlg by remember { mutableStateOf(false) }
     var shownRule by remember { mutableStateOf(openRule) }
     var ruleTick by remember { mutableStateOf(0) }
+    var peek by remember { mutableStateOf<Long?>(null) }
+    PeekHost(vm, peek) { peek = null }
     val state = rememberLazyListState()
 
     fun taken(f: FileItem) = idx[f.path]?.taken?.takeIf { it > 0 } ?: f.date
@@ -120,7 +122,7 @@ fun GalleryScreen(vm: MainViewModel, openRule: Long?) {
             Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         if (mode == "place" && groups.isEmpty() && idx.isNotEmpty()) Text("لا توجد صور تحمل موقع التصوير. فعّل «حفظ الموقع» في إعدادات الكاميرا.", Modifier.padding(16.dp))
 
-        LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> rows.getOrNull(i)?.second?.id }) { vm.selected = it }, state = state) {
+        LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> rows.getOrNull(i)?.second?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
             items(rows.size, key = { i -> rows[i].second?.let { "f${it.id}" } ?: "h${rows[i].first}" }) { i ->
                 val (k, f) = rows[i]
                 if (f == null) Text(k, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))

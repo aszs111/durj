@@ -54,6 +54,7 @@ fun Modifier.dragSelect(
     state: LazyListState,
     selected: Set<Long>,
     idAt: (Int) -> Long?,
+    onPeek: ((Long?) -> Unit)? = null,
     onChange: (Set<Long>) -> Unit,
 ): Modifier {
     val haptic = LocalHapticFeedback.current
@@ -64,7 +65,16 @@ fun Modifier.dragSelect(
 
     fun indexAt(p: Offset): Int? = state.layoutInfo.visibleItemsInfo.firstOrNull { p.y.toInt() in it.offset..(it.offset + it.size) }?.index
 
+    fun begin() {
+        val id = session.anchorId
+        session.pending = false
+        session.snapshot = sel
+        session.target = id !in sel
+        onChange(if (session.target) sel + id else sel - id)
+    }
+
     fun update(p: Offset) {
+        if (session.pending) return
         val i = indexAt(p) ?: return
         if (session.anchor < 0 || i == session.last) return
         session.last = i
@@ -88,14 +98,15 @@ fun Modifier.dragSelect(
                 val i = indexAt(p) ?: return@detectDragGesturesAfterLongPress
                 val id = idAt(i) ?: return@detectDragGesturesAfterLongPress
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                session.anchor = i; session.last = i; session.snapshot = sel
-                session.target = id !in sel
-                onChange(if (session.target) sel + id else sel - id)
+                session.anchor = i; session.last = i; session.anchorId = id; session.start = p
+                if (onPeek != null) session.pending = true else begin()
                 lastPos = p
             },
             onDrag = { change, _ ->
                 change.consume()
                 val p = change.position; lastPos = p
+                // moving the finger after a long press turns the peek into drag-selection
+                if (session.pending && (p - session.start).getDistance() > 24.dp.toPx()) begin()
                 update(p)
                 val h = size.height.toFloat(); val edge = 90.dp.toPx()
                 scrollSpeed = when {
@@ -104,13 +115,16 @@ fun Modifier.dragSelect(
                     else -> 0f
                 }
             },
-            onDragEnd = { session.anchor = -1; scrollSpeed = 0f; lastPos = null },
-            onDragCancel = { session.anchor = -1; scrollSpeed = 0f; lastPos = null },
+            onDragEnd = { if (session.pending) onPeek?.invoke(session.anchorId); session.anchor = -1; session.pending = false; scrollSpeed = 0f; lastPos = null },
+            onDragCancel = { session.anchor = -1; session.pending = false; scrollSpeed = 0f; lastPos = null },
         )
     }
 }
 
-private class DragSession { var anchor = -1; var last = -1; var target = true; var snapshot: Set<Long> = emptySet() }
+private class DragSession {
+    var anchor = -1; var last = -1; var target = true; var snapshot: Set<Long> = emptySet()
+    var anchorId = 0L; var pending = false; var start = Offset.Zero
+}
 
 @Composable
 fun Thumb(f: FileItem) {

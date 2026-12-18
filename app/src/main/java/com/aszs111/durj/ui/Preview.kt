@@ -8,6 +8,11 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
@@ -70,7 +75,7 @@ private val AV = setOf("mp4", "mkv", "mov", "3gp", "m4v", "webm", "mp3", "m4a", 
  * [restoreLabel] / [onRestore] put the action button under the preview.
  */
 @Composable
-fun PreviewDialog(item: FileItem, note: String, restoreLabel: String, load: suspend () -> File, onRestore: () -> Unit, onClose: () -> Unit) {
+fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: suspend () -> File, onRestore: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DurjTheme {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -94,7 +99,8 @@ fun PreviewDialog(item: FileItem, note: String, restoreLabel: String, load: susp
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button({ onRestore(); onClose() }, Modifier.weight(1f)) { Text(restoreLabel) }
+                        if (restoreLabel != null) Button({ onRestore(); onClose() }, Modifier.weight(1f)) { Text(restoreLabel) }
+                        else Spacer(Modifier.weight(1f))
                         OutlinedButton(onClose) { Text("إغلاق") }
                     }
                 }
@@ -203,6 +209,66 @@ private fun PdfView(f: File) {
                 page?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
                     ?: Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 Text("صفحة ${i + 1} من ${renderer.pageCount}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+
+/** Large thumbnail for the long-press card: image, video frame, PDF first page or audio cover. */
+fun bigThumb(f: File, ext: String): Bitmap? = try {
+    when {
+        ImgExt.isImage(ext) -> {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.absolutePath, o)
+            var s = 1; while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= 900) s *= 2
+            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = s })
+        }
+        ext in AV -> {
+            val r = android.media.MediaMetadataRetriever()
+            r.setDataSource(f.absolutePath)
+            val pic = r.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            val frame = pic ?: r.getFrameAtTime(1_000_000)
+            r.release(); frame
+        }
+        ext == "pdf" -> PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)).use { pr ->
+            pr.openPage(0).use { p ->
+                val w = 900; val h = (w.toFloat() * p.height / p.width).toInt()
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b -> b.eraseColor(android.graphics.Color.WHITE); p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+            }
+        }
+        else -> null
+    }
+} catch (e: Throwable) { null }
+
+/** Card shown on a long press (without moving the finger). */
+@Composable
+fun PeekCard(item: FileItem, selected: Boolean, onOpen: () -> Unit, onSelect: () -> Unit, onShare: () -> Unit, onTrash: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        DurjTheme {
+            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(14.dp)) {
+                    val bmp by produceState<Bitmap?>(null, item.path) { value = withContext(Dispatchers.IO) { bigThumb(item.file, item.ext) } }
+                    Box(Modifier.fillMaxWidth().height(320.dp).background(Color(0xFF111111), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
+                        val b = bmp
+                        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        else TypeBadge(item.ext, item.cat)
+                        if (item.ext in AV && item.cat == "فيديو") Text("▶", color = Color.White, fontSize = 48.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Ellip(item.name, style = MaterialTheme.typography.titleMedium)
+                    Text("${Fmt.size(item.size)} — ${Fmt.date(item.date)}", style = MaterialTheme.typography.bodySmall)
+                    Ellip(item.path.substringBeforeLast('/').substringAfter("/0/"), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Act(androidx.compose.material.icons.Icons.Default.Visibility, "عرض") { onOpen() }
+                        Act(androidx.compose.material.icons.Icons.Default.CheckCircle, if (selected) "إلغاء التحديد" else "تحديد") { onSelect(); onDismiss() }
+                        Act(androidx.compose.material.icons.Icons.Default.Share, "مشاركة") { onShare(); onDismiss() }
+                        Act(androidx.compose.material.icons.Icons.Default.Delete, "للسلة") { onTrash(); onDismiss() }
+                    }
+                }
             }
         }
     }
