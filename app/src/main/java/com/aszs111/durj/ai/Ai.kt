@@ -92,6 +92,8 @@ data class AiQuery(
     val maxSize: Long? = null,
     val pathWords: List<String> = emptyList(),
     val explain: String = "",
+    /** "size_desc", "size_asc", "date_desc", "date_asc", "name", "type" or "" */
+    val sort: String = "",
 )
 
 object Gemini {
@@ -188,13 +190,15 @@ object Gemini {
  "cats":[من: صور، فيديو، صوت، مستندات، أرشيف، تطبيقات، أكواد],
  "exts":[امتدادات بأحرف صغيرة], "fromMs":رقم أو null, "toMs":رقم أو null,
  "minSize":بايت أو null, "maxSize":بايت أو null, "pathWords":[كلمات في مسار المجلد مثل WhatsApp, Download, DCIM, Telegram],
+ "sort":"إن طلب ترتيبًا: size_desc أو size_asc أو date_desc أو date_asc أو name أو type، وإلا فارغ",
  "explain":"جملة عربية قصيرة تشرح البحث"}
+إن كان الطلب ترتيبًا فقط (مثل: رتب الملفات حسب الحجم) فاترك الشروط فارغة واملأ sort.
 الوقت الحالي بالمللي ثانية: $nowMs. الطلب: «$q»""".trimIndent()
         val o = JSONObject(call(ctx, JSONArray().put(JSONObject().put("text", prompt)), true))
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
         fun num(k: String) = if (o.isNull(k) || !o.has(k)) null else o.optLong(k).takeIf { it > 0 }
         return AiQuery(arr("nameWords"), arr("labels").map { it.lowercase() }, arr("cats"), arr("exts").map { it.lowercase() },
-            num("fromMs"), num("toMs"), num("minSize"), num("maxSize"), arr("pathWords"), o.optString("explain"))
+            num("fromMs"), num("toMs"), num("minSize"), num("maxSize"), arr("pathWords"), o.optString("explain"), o.optString("sort"))
     }
 
     fun askImage(ctx: Context, path: String, question: String): String {
@@ -212,6 +216,15 @@ object Gemini {
 }
 
 object AiSearch {
+    fun sort(l: List<FileItem>, how: String): List<FileItem> = when (how) {
+        "size_desc" -> l.sortedByDescending { it.size }
+        "size_asc" -> l.sortedBy { it.size }
+        "date_asc" -> l.sortedBy { it.date }
+        "name" -> l.sortedBy { it.name.lowercase() }
+        "type" -> l.sortedWith(compareBy<FileItem> { it.ext }.thenBy { it.name.lowercase() })
+        else -> l.sortedByDescending { it.date }
+    }
+
     fun apply(files: List<FileItem>, q: AiQuery, labels: Map<String, String>): List<FileItem> = files.filter { f ->
         val name = f.name.lowercase(); val path = f.path.lowercase()
         (q.cats.isEmpty() || f.cat in q.cats) &&
@@ -261,13 +274,23 @@ object AiSearch {
             val y = m.value.toInt(); val c = java.util.Calendar.getInstance().apply { clear(); set(y, 0, 1) }
             from = c.timeInMillis; c.add(java.util.Calendar.YEAR, 1); to = c.timeInMillis; t = t.replace(m.value, " "); explain += "سنة $y"
         }
+        var sort = ""
+        when {
+            phrase("حسب الحجم", "بالحجم", "الأكبر", "الاكبر", "الأضخم") -> { sort = "size_desc"; explain += "الأكبر أولًا" }
+            phrase("الأصغر", "الاصغر") -> { sort = "size_asc"; explain += "الأصغر أولًا" }
+            phrase("الأقدم", "الاقدم") -> { sort = "date_asc"; explain += "الأقدم أولًا" }
+            phrase("الأحدث", "الاحدث", "حسب التاريخ") -> { sort = "date_desc"; explain += "الأحدث أولًا" }
+            phrase("حسب الاسم", "أبجدي", "ابجدي") -> { sort = "name"; explain += "حسب الاسم" }
+            phrase("حسب النوع") -> { sort = "type"; explain += "حسب النوع" }
+        }
+        has("رتب", "ترتيب", "رتّب", "اعرض", "حسب")
         var minSize: Long? = null
         if (has("كبيرة", "الكبيرة", "كبير", "الكبير", "ضخمة")) { minSize = 50L shl 20; explain += "أكبر من 50 ميغا" }
         has("في", "من", "على", "عن", "التي", "الذي", "كل", "ملفات", "الملفات", "ملف", "جميع", "اعرض", "ابحث", "هات")
         val words = t.trim().split(Regex("\\s+")).filter { it.length > 1 }
         val labels = words.mapNotNull { w -> ImageIndex.arabic[w] ?: ImageIndex.arabic[w.removePrefix("ال")] ?: w.lowercase().takeIf { it.all { c -> c in 'a'..'z' } } }
         if (words.isNotEmpty()) explain += "«" + words.joinToString(" ") + "»"
-        return AiQuery(words, labels, cats, exts, from, to, minSize, null, paths, explain.joinToString("، ").ifEmpty { "بحث" })
+        return AiQuery(words, labels, cats, exts, from, to, minSize, null, paths, explain.joinToString("، ").ifEmpty { "بحث" }, sort)
     }
 
     fun offline(files: List<FileItem>, text: String, labels: Map<String, String>): Pair<List<FileItem>, String> {

@@ -146,7 +146,7 @@ fun FolderContents(vm: MainViewModel, dir: String?, files: List<FileItem>, onPee
                     }
                 } else {
                     val f = files[i - dirs.size]
-                    FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { Share.open(ctx, f.file) },
+                    FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { vm.view(f) },
                         onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id },
                         mark = vm.highlight != null && (f.path == vm.highlight || f.name == vm.highlight))
                 }

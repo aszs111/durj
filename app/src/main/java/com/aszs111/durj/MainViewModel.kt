@@ -59,6 +59,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var cloudFolder by mutableStateOf<String?>(null)
     var highlight by mutableStateOf<String?>(null)
 
+    /** File shown in Durj's own viewer (null = none). */
+    var viewing by mutableStateOf<FileItem?>(null)
+    private val VIEWABLE = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "mp4", "mkv", "mov", "3gp", "m4v", "webm",
+        "mp3", "m4a", "wav", "aac", "ogg", "opus", "flac", "amr", "pdf", "txt", "md", "csv", "json", "xml", "html", "htm", "kt", "java", "js", "py", "log", "srt")
+    fun inApp() = ctx.getSharedPreferences("view", android.content.Context.MODE_PRIVATE).getBoolean("inapp", true)
+    fun setInApp(on: Boolean) = ctx.getSharedPreferences("view", android.content.Context.MODE_PRIVATE).edit().putBoolean("inapp", on).apply()
+    /** Tap on a file: Durj's viewer for common types, otherwise the system (which offers «Always»). */
+    fun view(f: FileItem) {
+        if (inApp() && f.ext in VIEWABLE) viewing = f else com.aszs111.durj.transfer.Share.open(ctx, f.file)
+    }
+
     fun say(m: String, loc: Loc? = null) { msgLoc = loc; message = m }
 
     fun go(l: Loc) {
@@ -198,13 +209,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val viaGemini = if (useGemini) withContext(Dispatchers.IO) { runCatching { Gemini.parseQuery(ctx, text, System.currentTimeMillis()) } } else null
             if (viaGemini?.isSuccess == true) {
                 val q: AiQuery = viaGemini.getOrThrow()
-                aiResult = AiSearch.apply(pool, q, labels).sortedByDescending { it.date }
+                aiResult = AiSearch.sort(AiSearch.apply(pool, q, labels), q.sort)
                 aiExplain = "Gemini: " + q.explain
             } else {
                 // Gemini busy or unreachable: answer on the device instead of failing
                 viaGemini?.exceptionOrNull()?.let { aiError = "تعذّر Gemini الآن، فبحثتُ على الجهاز. (${it.message?.lineSequence()?.firstOrNull() ?: ""})" }
                 val (r, ex) = AiSearch.offline(pool, text, labels)
-                aiResult = r.sortedByDescending { it.date }
+                aiResult = AiSearch.sort(r, AiSearch.parseOffline(text).sort)
                 aiExplain = "على الجهاز: $ex"
             }
             if (aiResult?.isEmpty() == true) aiExplain = aiExplain + " — لا توجد نتائج"

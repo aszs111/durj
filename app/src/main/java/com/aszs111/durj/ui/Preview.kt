@@ -76,7 +76,7 @@ private val AV = setOf("mp4", "mkv", "mov", "3gp", "m4v", "webm", "mp3", "m4a", 
  */
 @Composable
 fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: suspend () -> File, onRestore: () -> Unit, onClose: () -> Unit,
-                  onLocate: (() -> Unit)? = null, locateHint: String = "") {
+                  onLocate: (() -> Unit)? = null, locateHint: String = "", onExternal: (() -> Unit)? = null) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DurjTheme {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -107,6 +107,7 @@ fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: sus
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (restoreLabel != null) Button({ onRestore(); onClose() }, Modifier.weight(1f)) { Text(restoreLabel) }
                         else Spacer(Modifier.weight(1f))
+                        if (onExternal != null) OutlinedButton(onExternal) { Text("فتح بتطبيق آخر") }
                         OutlinedButton(onClose) { Text("إغلاق") }
                     }
                 }

@@ -333,6 +333,14 @@ private fun SettingsPage(vm: MainViewModel) {
             }) { Text("اسمح بالظهور فوق التطبيقات (لتظهر النافذة فورًا)") }
             Text("دون هذا الإذن يظهر إشعار تضغطه لفتح النافذة.", style = MaterialTheme.typography.bodySmall)
 
+            SectionTitle("فتح الملفات")
+            var inApp by remember { mutableStateOf(vm.inApp()) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("افتح الصور والفيديو والصوت وPDF داخل دُرج", Modifier.weight(1f))
+                Switch(inApp, { inApp = it; vm.setInApp(it) })
+            }
+            Text("إن أطفأته، يسألك أندرويد عن التطبيق مع خيار «دائمًا» حتى لا يسأل مرة أخرى.", style = MaterialTheme.typography.bodySmall)
+
             SectionTitle("البحث الذكي — Gemini")
             Text("ضع مفتاح Gemini API من aistudio.google.com/apikey. يُحفظ على جهازك فقط ويُستعمل لفهم طلبات البحث ووصف الصور واستخراج النص منها.",
                 style = MaterialTheme.typography.bodySmall)

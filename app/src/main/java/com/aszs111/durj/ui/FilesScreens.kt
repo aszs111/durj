@@ -181,7 +181,7 @@ fun FilesScreen(vm: MainViewModel) {
         Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.selected, { i -> list.getOrNull(i)?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
             items(list, key = { it.id }) { f ->
-                FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { Share.open(ctx, f.file) },
+                FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { vm.view(f) },
                     onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id },
                     mark = vm.highlight != null && (f.path == vm.highlight || f.name == vm.highlight))
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -323,7 +323,7 @@ fun DupsScreen(vm: MainViewModel) {
                     val g = groups!![gi]
                     Text("مجموعة ${gi + 1} — ${g.size} ملفات — ${Fmt.size(g[0].size)}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
-                } else FileRow(f, f.id in vm.selected, true, onTap = { Share.open(ctx, f.file) },
+                } else FileRow(f, f.id in vm.selected, true, onTap = { vm.view(f) },
                     onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id })
             }
         }

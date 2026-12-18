@@ -51,11 +51,19 @@ object Share {
         try { ctx.startActivity(i) } catch (_: Exception) {}
     }
 
+    /** Always asks which app (used by the viewer's «فتح بتطبيق آخر» button). */
+    fun openWith(ctx: Context, f: File) {
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri(ctx, f), Storage.mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { ctx.startActivity(Intent.createChooser(i, "فتح بـ").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+
     fun open(ctx: Context, f: File) {
         if (f.name.endsWith(".apk", true)) { installApk(ctx, f); return }
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri(ctx, f), Storage.mime(f))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { ctx.startActivity(Intent.createChooser(i, "فتح بـ").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        try { ctx.startActivity(i) }
+        catch (_: android.content.ActivityNotFoundException) { android.widget.Toast.makeText(ctx, "لا يوجد تطبيق يفتح هذا النوع", android.widget.Toast.LENGTH_SHORT).show() }
+        catch (_: Exception) {}
     }
 }
 
