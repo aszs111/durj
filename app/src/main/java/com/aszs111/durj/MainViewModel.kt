@@ -39,6 +39,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.random.Random
 
+/** A place to jump to: local folder (src = null) or a cloud folder; target = file path (or "id:<driveId>"). */
+data class Loc(val src: Src?, val folder: String, val target: String)
+
 enum class SortBy(val label: String) { NAME("الاسم"), SIZE("الحجم"), TYPE("النوع"), DATE("التاريخ") }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,6 +51,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var scanning by mutableStateOf(false); private set
     var scanCount by mutableStateOf(0); private set
     var message by mutableStateOf<String?>(null)
+    /** When set with a message, the snackbar shows «اذهب إلى موقعه». */
+    var msgLoc by mutableStateOf<Loc?>(null)
+    var goTo by mutableStateOf<Loc?>(null)
+    var folder by mutableStateOf<String?>(null)
+    var cloudFolder by mutableStateOf<String?>(null)
+    var highlight by mutableStateOf<String?>(null)
+
+    fun say(m: String, loc: Loc? = null) { msgLoc = loc; message = m }
+
+    fun go(l: Loc) {
+        aiResult = null; aiExplain = ""; cat = "الكل"; query = ""; selected = emptySet(); highlight = l.target
+        if (l.src == null) folder = l.folder else { cloudSrc = l.src; cloudFolder = l.folder.ifBlank { null } }
+        goTo = l
+    }
 
     // files view
     var selected by mutableStateOf<Set<Long>>(emptySet())
@@ -66,7 +83,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ai = aiResult
         if (ai != null) return ai
         val q = query.trim().lowercase()
-        val base = files.filter { (cat == "الكل" || it.cat == cat) && (q.isEmpty() || it.name.lowercase().contains(q)) }
+        val dir = folder
+        val base = files.filter { (dir == null || it.path.substringBeforeLast('/') == dir) && (cat == "الكل" || it.cat == cat) && (q.isEmpty() || it.name.lowercase().contains(q)) }
         val c: Comparator<FileItem> = when (sortBy) {
             SortBy.NAME -> compareBy { it.name.lowercase() }
             SortBy.SIZE -> compareBy { it.size }
@@ -232,7 +250,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- trash ----------
     var trash by mutableStateOf<List<Trash.Entry>>(emptyList()); private set
     fun loadTrash() = viewModelScope.launch { trash = withContext(Dispatchers.IO) { Trash.list(ctx) } }
-    fun restore(e: List<Trash.Entry>) = viewModelScope.launch { val n = withContext(Dispatchers.IO) { Trash.restore(ctx, e) }; message = "استُعيد $n ملف"; loadTrash(); scan() }
+    fun restore(e: List<Trash.Entry>) = viewModelScope.launch {
+        val n = withContext(Dispatchers.IO) { Trash.restore(ctx, e) }
+        val first = e.firstOrNull()
+        say("استُعيد $n ملف", first?.let { Loc(null, it.original.substringBeforeLast('/'), it.original) }); loadTrash(); scan()
+    }
     fun purge(e: List<Trash.Entry>) = viewModelScope.launch { val n = withContext(Dispatchers.IO) { Trash.purge(ctx, e) }; message = "حُذف $n ملف نهائيًا"; loadTrash() }
 
     // ---------- Wi-Fi server ----------
@@ -287,7 +309,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloudVisible(): List<CloudFile> {
         val q = query.trim().lowercase()
-        val base = cloudFiles().filter { (cat == "الكل" || it.item.cat == cat) && (q.isEmpty() || it.item.name.lowercase().contains(q)) }
+        val dir = cloudFolder?.lowercase()
+        val base = cloudFiles().filter { (dir == null || it.item.path.substringBeforeLast('/').lowercase() == dir) &&
+            (cat == "الكل" || it.item.cat == cat) && (q.isEmpty() || it.item.name.lowercase().contains(q)) }
         val c: Comparator<CloudFile> = when (sortBy) {
             SortBy.NAME -> compareBy { it.item.name.lowercase() }
             SortBy.SIZE -> compareBy { it.item.size }
@@ -398,15 +422,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         lostBusy = null
-        message = when (kind) {
+        val first = items.firstOrNull()
+        val loc = first?.let {
+            when (kind) {
+                "hidden" -> Loc(null, File(android.os.Environment.getExternalStorageDirectory(), "Download/مسترجع").absolutePath, it.item.name)
+                "dropbox" -> Loc(Src.DROPBOX, it.item.path.substringBeforeLast('/'), it.item.path)
+                else -> Loc(Src.DRIVE, "", "id:" + it.ref)
+            }
+        }
+        say(when (kind) {
             "hidden" -> "نُسخ $n ملف إلى التنزيلات/مسترجع"
             "dropbox" -> "استُرجع $n ملف إلى مكانه في Dropbox"
             else -> "استُرجع $n ملف إلى مكانه في Google Drive"
-        }
+        }, if (n > 0) loc else null)
         if (kind != "hidden") { loadLost(kind); cloud = emptyMap() } else scan()
     }
 
-    fun afterSystemRestore() { loadLost("system"); scan(); message = "استُرجعت الملفات إلى أماكنها" }
+    fun afterSystemRestore(items: List<Lost>) {
+        loadLost("system"); scan()
+        val l = items.firstOrNull()
+        val orig = l?.let { File(File(it.item.path).parent ?: "", it.item.name).absolutePath }
+        say("استُرجعت الملفات إلى أماكنها", orig?.let { Loc(null, it.substringBeforeLast('/'), it) })
+    }
 
     override fun onCleared() { server?.stop(); super.onCleared() }
 }

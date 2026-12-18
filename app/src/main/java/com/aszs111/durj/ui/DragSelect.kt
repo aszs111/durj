@@ -147,10 +147,10 @@ fun Thumb(f: FileItem) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileRow(f: FileItem, isSel: Boolean, selecting: Boolean, onTap: () -> Unit, onCheck: () -> Unit) {
+fun FileRow(f: FileItem, isSel: Boolean, selecting: Boolean, onTap: () -> Unit, onCheck: () -> Unit, mark: Boolean = false) {
     Row(
         Modifier.fillMaxWidth()
-            .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .background(when { isSel -> MaterialTheme.colorScheme.secondaryContainer; mark -> androidx.compose.ui.graphics.Color(0x55F2C14E); else -> MaterialTheme.colorScheme.surface })
             .clickable { if (selecting) onCheck() else onTap() }
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

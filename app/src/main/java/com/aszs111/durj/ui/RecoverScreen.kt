@@ -42,8 +42,9 @@ fun RecoverPage(vm: MainViewModel) {
     val ctx = LocalContext.current
     var kind by remember { mutableStateOf("durj") }
     var sel by remember(kind) { mutableStateOf(setOf<Long>()) }
+    var pendingSys by remember { mutableStateOf<List<com.aszs111.durj.recover.Lost>>(emptyList()) }
     val sysLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) vm.afterSystemRestore()
+        if (r.resultCode == Activity.RESULT_OK) vm.afterSystemRestore(pendingSys)
     }
     val kinds = listOf("durj" to "سلة دُرج", "system" to "سلة النظام", "hidden" to "المخفية والمصغّرة", "dropbox" to "Dropbox", "drive" to "Google Drive")
 
@@ -56,13 +57,14 @@ fun RecoverPage(vm: MainViewModel) {
             kind == "durj" -> TrashPage(vm)
             needsCloud -> Text("اربط الحساب أولًا من: الملفات ← ${if (kind == "dropbox") "Dropbox" else "Google Drive"}", Modifier.padding(16.dp))
             kind == "system" && android.os.Build.VERSION.SDK_INT < 30 -> Text("سلة النظام متاحة من أندرويد 11 فأحدث.", Modifier.padding(16.dp))
-            else -> LostList(vm, kind, sel, { sel = it }) { pi -> sysLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+            else -> LostList(vm, kind, sel, { sel = it }, { pendingSys = it }) { pi -> sysLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
         }
     }
 }
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainViewModel, kind: String, sel: Set<Long>, setSel: (Set<Long>) -> Unit,
+                                                                     setPending: (List<com.aszs111.durj.recover.Lost>) -> Unit,
                                                                      launchSystem: (android.app.PendingIntent) -> Unit) {
     val ctx = LocalContext.current
     var preview by remember(kind) { mutableStateOf<com.aszs111.durj.recover.Lost?>(null) }
@@ -70,7 +72,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
         PreviewDialog(l.item, l.note, if (kind == "hidden") "نسخ إلى التنزيلات/مسترجع" else "استرجاع إلى مكانه",
             load = { Recover.previewFile(ctx, kind, l) },
             onRestore = {
-                if (kind == "system") Recover.restoreSystemRequest(ctx, listOf(l.ref))?.let(launchSystem)
+                if (kind == "system") { setPending(listOf(l)); Recover.restoreSystemRequest(ctx, listOf(l.ref))?.let(launchSystem) }
                 else vm.restoreLost(kind, listOf(l))
             },
             onClose = { preview = null })
@@ -108,7 +110,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button({
                     if (kind == "system") {
-                        Recover.restoreSystemRequest(ctx, chosen.map { it.ref })?.let(launchSystem)
+                        setPending(chosen); Recover.restoreSystemRequest(ctx, chosen.map { it.ref })?.let(launchSystem)
                     } else vm.restoreLost(kind, chosen)
                     setSel(emptySet())
                 }, enabled = vm.lostBusy == null) { Text("استرجاع ${chosen.size} ملف") }

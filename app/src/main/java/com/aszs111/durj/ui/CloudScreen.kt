@@ -75,6 +75,18 @@ fun CloudPane(vm: MainViewModel) {
     val rows: List<Pair<Int, CloudFile?>> = if (dups != null) dups.flatMapIndexed { gi, g -> listOf(gi to null) + g.map { gi to it } }
         else vm.cloudVisible().map { -1 to it }
     var confirmDel by remember { mutableStateOf(false) }
+    // a Drive target arrives as "id:<fileId>": find its folder once the list is loaded
+    LaunchedEffect(vm.cloud, vm.highlight) {
+        val h = vm.highlight ?: return@LaunchedEffect
+        if (h.startsWith("id:")) vm.cloudFiles().firstOrNull { it.ref == h.removePrefix("id:") }?.let {
+            vm.cloudFolder = it.item.path.substringBeforeLast('/'); vm.highlight = it.item.path
+        }
+    }
+    LaunchedEffect(rows.size, vm.highlight) {
+        val h = vm.highlight ?: return@LaunchedEffect
+        val i = rows.indexOfFirst { it.second?.item?.path.equals(h, true) }
+        if (i >= 0) state.scrollToItem(maxOf(0, i - 2))
+    }
 
     Column(Modifier.fillMaxSize()) {
         val all = vm.cloudFiles()
@@ -84,6 +96,9 @@ fun CloudPane(vm: MainViewModel) {
             TextButton({ CloudPrefs.disconnect(ctx, s); vm.cloudChanged() }) { Text("فصل الحساب") }
         }
         vm.cloudLoading?.let { Progress("جارٍ جلب قائمة ${s.label}… $it", null) }
+        vm.cloudFolder?.let { dir -> FolderBar("${s.label}:${dir.ifEmpty { "/" }}",
+            onUp = { vm.cloudFolder = dir.substringBeforeLast('/', "").ifEmpty { null } },
+            onClose = { vm.cloudFolder = null; vm.highlight = null }) }
         vm.transfer?.let { Progress(it, null) }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +130,8 @@ fun CloudPane(vm: MainViewModel) {
                 } else {
                     val id = f.item.id
                     FileRow(f.item, id in vm.cloudSel, vm.cloudSel.isNotEmpty() || dups != null, onTap = { vm.openCloud(f) },
-                        onCheck = { vm.cloudSel = if (id in vm.cloudSel) vm.cloudSel - id else vm.cloudSel + id })
+                        onCheck = { vm.cloudSel = if (id in vm.cloudSel) vm.cloudSel - id else vm.cloudSel + id },
+                        mark = f.item.path.equals(vm.highlight, true))
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }

@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,12 @@ fun FilesScreen(vm: MainViewModel) {
     var source by remember { mutableStateOf<com.aszs111.durj.cloud.Src?>(null) }
     var peek by remember { mutableStateOf<Long?>(null) }
     PeekHost(vm, peek) { peek = null }
+    LaunchedEffect(vm.goTo) { vm.goTo?.let { source = it.src; aiMode = false; vm.goTo = null } }
+    LaunchedEffect(list, vm.highlight) {
+        val h = vm.highlight ?: return@LaunchedEffect
+        val i = list.indexOfFirst { it.path == h || it.name == h }
+        if (i >= 0) state.scrollToItem(maxOf(0, i - 2))
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -111,6 +118,9 @@ fun FilesScreen(vm: MainViewModel) {
             }
         }
         if (source != null) CloudPane(vm) else Column(Modifier.weight(1f)) {
+        vm.folder?.let { dir -> FolderBar(dir.substringAfter("/emulated/0").ifEmpty { "/" },
+            onUp = { val up = dir.substringBeforeLast('/'); vm.folder = if (up.length > 1 && !up.endsWith("/emulated")) up else null },
+            onClose = { vm.folder = null; vm.highlight = null }) }
         if (!aiMode && vm.aiExplain.isNotBlank()) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(vm.aiExplain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
             TextButton({ vm.clearAi() }) { Text("إلغاء") }
@@ -142,7 +152,8 @@ fun FilesScreen(vm: MainViewModel) {
         LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> list.getOrNull(i)?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
             items(list, key = { it.id }) { f ->
                 FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { Share.open(ctx, f.file) },
-                    onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id })
+                    onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id },
+                    mark = vm.highlight != null && (f.path == vm.highlight || f.name == vm.highlight))
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
         }
@@ -301,4 +312,16 @@ fun PeekHost(vm: MainViewModel, peek: Long?, close: () -> Unit) {
         onTrash = { vm.selected = setOf(item.id); vm.trashSelected() },
         onDismiss = close)
     open?.let { f -> PreviewDialog(f, "", null, load = { f.file }, onRestore = {}, onClose = { open = null }) }
+}
+
+
+/** Shows the folder being browsed, with "up" and "close" buttons. */
+@Composable
+fun FolderBar(path: String, onUp: () -> Unit, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("📁", Modifier.padding(horizontal = 4.dp))
+        Ellip(path, style = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), modifier = Modifier.weight(1f))
+        TextButton(onUp) { Text("⬆ الأعلى") }
+        IconButton(onClose) { Icon(Icons.Default.Close, "إغلاق المجلد") }
+    }
 }

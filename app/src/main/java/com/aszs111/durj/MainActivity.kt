@@ -102,7 +102,14 @@ fun App(vm: MainViewModel, startTab: String?) {
         }
     }
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
+    LaunchedEffect(vm.message) {
+        val m = vm.message ?: return@LaunchedEffect
+        val loc = vm.msgLoc
+        vm.message = null; vm.msgLoc = null
+        val r = snack.showSnackbar(m, actionLabel = if (loc != null) "اذهب إلى موقعه" else null, withDismissAction = loc != null,
+            duration = if (loc != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && loc != null) { vm.go(loc); tab = 0 }
+    }
 
     val tabs = listOf("الملفات" to Icons.Default.Folder, "المكررات" to Icons.Default.ContentCopy, "الصور" to Icons.Default.PhotoLibrary,
         "النقل" to Icons.Default.SwapHoriz, "الأدوات" to Icons.Default.Build)
