@@ -120,7 +120,8 @@ fun CloudPane(vm: MainViewModel) {
             }
         }
         if (dups != null && dups.isEmpty()) Text("لا توجد ملفات مكررة في ${s.label} 👌", Modifier.padding(20.dp))
-        LazyColumn(Modifier.weight(1f).dragSelect(state, vm.cloudSel, { i -> rows.getOrNull(i)?.second?.item?.id }) { vm.cloudSel = it }, state = state) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+        LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.cloudSel, { i -> rows.getOrNull(i)?.second?.item?.id }) { vm.cloudSel = it }, state = state) {
             items(rows.size, key = { i -> rows[i].second?.item?.id?.let { "c$it" } ?: "h${rows[i].first}" }) { i ->
                 val (gi, f) = rows[i]
                 if (f == null) {
@@ -135,6 +136,8 @@ fun CloudPane(vm: MainViewModel) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
+        }
+        FastScroller(state, rows.size) { i -> sortLabel(rows.getOrNull(i)?.second?.item, vm.sortBy) }
         }
         if (vm.cloudSel.isNotEmpty()) {
             val m = all.associateBy { it.item.id }

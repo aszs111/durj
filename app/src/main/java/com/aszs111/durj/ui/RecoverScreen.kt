@@ -79,7 +79,18 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
     }
     run {
         LaunchedEffect(kind) { if (vm.lost[kind] == null) vm.loadLost(kind) }
-        val list = vm.lost[kind] ?: emptyList()
+        var sortBy by remember(kind) { mutableStateOf(com.aszs111.durj.SortBy.DATE) }
+        var desc by remember(kind) { mutableStateOf(true) }
+        val list = remember(vm.lost[kind], sortBy, desc) {
+            val l = vm.lost[kind] ?: emptyList()
+            val c: Comparator<com.aszs111.durj.recover.Lost> = when (sortBy) {
+                com.aszs111.durj.SortBy.NAME -> compareBy { it.item.name.lowercase() }
+                com.aszs111.durj.SortBy.TYPE -> compareBy<com.aszs111.durj.recover.Lost> { it.item.ext }.thenBy { it.item.name.lowercase() }
+                com.aszs111.durj.SortBy.SIZE -> compareBy { it.item.size }
+                com.aszs111.durj.SortBy.DATE -> compareBy { it.item.date }
+            }
+            if (desc) l.sortedWith(c.reversed()) else l.sortedWith(c)
+        }
         Text(when (kind) {
             "system" -> "ما حذفته من المعرض أو تطبيقات أخرى ولا يزال في سلة أندرويد. يعود كل ملف إلى مكانه الأصلي."
             "hidden" -> "ملفات في مجلدات سلة مخفية تتركها تطبيقات المعرض، وصور مصغّرة لصور ربما حُذفت أصولها. تُنسخ إلى التنزيلات/مسترجع."
@@ -87,13 +98,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
             else -> "ما في سلة مهملات Google Drive (30 يومًا). يعود كل ملف إلى مجلده."
         }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
         vm.lostBusy?.let { Progress(it, null) }
+        if (kind == "dropbox") vm.verifyInfo?.let { Progress(it, null) }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("فرز:")
+            com.aszs111.durj.SortBy.entries.forEach { b ->
+                FilterChip(sortBy == b, { if (sortBy == b) desc = !desc else { sortBy = b; desc = b == com.aszs111.durj.SortBy.SIZE || b == com.aszs111.durj.SortBy.DATE } },
+                    label = { Text(b.label + if (sortBy == b) (if (desc) " ↓" else " ↑") else "") })
+            }
+        }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${list.size} ملف", Modifier.weight(1f))
             TextButton({ vm.loadLost(kind) }, enabled = vm.lostBusy == null) { Text("بحث من جديد") }
         }
         if (list.isEmpty() && vm.lostBusy == null) Text("لم يُعثر على ملفات محذوفة هنا.", Modifier.padding(16.dp))
         val state = rememberLazyListState()
-        LazyColumn(Modifier.weight(1f).dragSelect(state, sel, { i -> list.getOrNull(i)?.item?.id }) { setSel(it) }, state = state) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+        LazyColumn(Modifier.fillMaxSize().dragSelect(state, sel, { i -> list.getOrNull(i)?.item?.id }) { setSel(it) }, state = state) {
             items(list.size, key = { i -> list[i].item.id }) { i ->
                 val l = list[i]; val id = l.item.id
                 Column {
@@ -104,6 +125,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
+        }
+        FastScroller(state, list.size) { i -> sortLabel(list.getOrNull(i)?.item, sortBy) }
         }
         if (sel.isNotEmpty()) {
             val chosen = list.filter { it.item.id in sel }

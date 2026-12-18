@@ -122,7 +122,11 @@ object Recover {
                 if (o.optString(".tag") != "deleted") continue
                 val name = o.getString("name")
                 if (!name.contains('.')) continue // most folders have no extension
-                out += Lost(mk(name, o.optString("path_display"), 0, 0), o.optString("path_lower"))
+                val pl = o.optString("path_lower")
+                if (isChecked(c, pl)) {
+                    val r = cachedRev(c, pl) ?: continue
+                    out += Lost(mk(name, o.optString("path_display"), r.size, r.deleted), pl, "قابل للاسترجاع")
+                } else out += Lost(mk(name, o.optString("path_display"), 0, 0), pl)
             }
             progress(out.size)
             if (!r.optBoolean("has_more")) break
@@ -131,12 +135,53 @@ object Recover {
         return out
     }
 
+    /** null = Dropbox no longer keeps this file (past its retention period). Results are cached. */
+    data class DbxRev(val rev: String, val size: Long, val deleted: Long)
+
+    private var revCache: MutableMap<String, String>? = null
+    private fun revFile(c: Context) = File(c.filesDir, "dbx_revs.json")
+    @Synchronized private fun revs(c: Context): MutableMap<String, String> {
+        revCache?.let { return it }
+        val m = mutableMapOf<String, String>()
+        try { val o = JSONObject(revFile(c).readText()); o.keys().forEach { m[it] = o.getString(it) } } catch (_: Exception) {}
+        revCache = m; return m
+    }
+    @Synchronized fun saveRevs(c: Context) { val o = JSONObject(); revs(c).forEach { (k, v) -> o.put(k, v) }; revFile(c).writeText(o.toString()) }
+
+    fun cachedRev(c: Context, path: String): DbxRev? = revs(c)[path]?.let { v ->
+        if (v == "-") null else v.split('|').let { DbxRev(it[0], it[1].toLong(), it[2].toLong()) }
+    }
+    fun isChecked(c: Context, path: String) = revs(c).containsKey(path)
+
+    fun dropboxCheck(c: Context, path: String): DbxRev? {
+        var tries = 0
+        while (true) {
+            try {
+                val r = dbx(c, "files/list_revisions", JSONObject().put("path", path).put("mode", "path").put("limit", 1))
+                val e = r.optJSONArray("entries")
+                val res = if (e == null || e.length() == 0) null else {
+                    val o = e.getJSONObject(0)
+                    val del = r.optString("server_deleted").ifBlank { o.optString("server_modified") }
+                    DbxRev(o.getString("rev"), o.optLong("size"), try { iso.parse(del.take(19))?.time ?: 0L } catch (x: Exception) { 0L })
+                }
+                synchronized(this) { revs(c)[path] = res?.let { "${it.rev}|${it.size}|${it.deleted}" } ?: "-" }
+                return res
+            } catch (x: Http.HttpError) {
+                if (x.code == 429 && tries++ < 6) { Thread.sleep(3000L * tries); continue }
+                if (x.code == 409) { synchronized(this) { revs(c)[path] = "-" }; return null }
+                throw x
+            }
+        }
+    }
+
+    private fun revOf(c: Context, path: String): String {
+        val r = (if (isChecked(c, path)) cachedRev(c, path) else dropboxCheck(c, path))
+            ?: throw RuntimeException("هذا الملف تجاوز مدة الاحتفاظ في Dropbox، ولم يعد قابلًا للعرض ولا للاسترجاع.")
+        return r.rev
+    }
+
     fun restoreDropbox(c: Context, items: List<Lost>): Int = items.count { l ->
-        try {
-            val revs = dbx(c, "files/list_revisions", JSONObject().put("path", l.ref).put("mode", "path").put("limit", 1)).getJSONArray("entries")
-            val rev = revs.getJSONObject(0).getString("rev")
-            dbx(c, "files/restore", JSONObject().put("path", l.ref).put("rev", rev)); true
-        } catch (e: Exception) { false }
+        try { dbx(c, "files/restore", JSONObject().put("path", l.ref).put("rev", revOf(c, l.ref))); true } catch (e: Exception) { false }
     }
 
     // ---------- 4. Google Drive trash ----------
@@ -176,11 +221,8 @@ object Recover {
         val dest = File(c.cacheDir, "preview/" + kind + "_" + l.item.name)
         if (dest.exists() && dest.length() > 0) return dest
         dest.parentFile?.mkdirs()
-        if (kind == "dropbox") {
-            val revs = dbx(c, "files/list_revisions", JSONObject().put("path", l.ref).put("mode", "path").put("limit", 1)).getJSONArray("entries")
-            val rev = revs.getJSONObject(0).getString("rev")
-            Dropbox.download(c, "rev:$rev", dest)
-        } else Drive.download(c, l.ref, dest)
+        if (kind == "dropbox") Dropbox.download(c, "rev:" + revOf(c, l.ref), dest)
+        else Drive.download(c, l.ref, dest)
         return dest
     }
 }

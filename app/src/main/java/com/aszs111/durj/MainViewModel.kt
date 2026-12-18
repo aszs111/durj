@@ -34,6 +34,7 @@ import com.aszs111.durj.security.Finding
 import com.aszs111.durj.transfer.Net
 import com.aszs111.durj.transfer.WifiServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -410,6 +411,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             lost = lost + (kind to l)
         } catch (e: Exception) { message = "تعذر البحث: ${e.message}" }
         lostBusy = null
+        if (kind == "dropbox") verifyDropbox()
+    }
+
+    // Dropbox lists every file ever deleted; check each one and keep only those it still keeps.
+    private var verifyJob: kotlinx.coroutines.Job? = null
+    var verifyInfo by mutableStateOf<String?>(null); private set
+
+    fun verifyDropbox() {
+        verifyJob?.cancel()
+        verifyJob = viewModelScope.launch {
+            val todo = (lost["dropbox"] ?: return@launch).filter { !Recover.isChecked(ctx, it.ref) }
+            if (todo.isEmpty()) { verifyInfo = null; return@launch }
+            val sem = kotlinx.coroutines.sync.Semaphore(4)
+            var done = 0
+            try {
+                todo.chunked(40).forEach { chunk ->
+                    val res = kotlinx.coroutines.coroutineScope {
+                        chunk.map { l ->
+                            async(Dispatchers.IO) { sem.acquire(); try { l.ref to runCatching { Recover.dropboxCheck(ctx, l.ref) }.getOrNull() } finally { sem.release() } }
+                        }.map { it.await() }
+                    }.toMap()
+                    done += chunk.size
+                    val cur = lost["dropbox"] ?: emptyList()
+                    lost = lost + ("dropbox" to cur.mapNotNull { l ->
+                        if (!res.containsKey(l.ref)) l
+                        else res[l.ref]?.let { r -> l.copy(item = l.item.copy(size = r.size, date = r.deleted), note = "قابل للاسترجاع") }
+                    })
+                    val ok = (lost["dropbox"] ?: emptyList()).count { it.note.isNotEmpty() }
+                    verifyInfo = "فحص قابلية الاسترجاع: $done من ${todo.size} — الصالح حتى الآن: $ok"
+                    withContext(Dispatchers.IO) { Recover.saveRevs(ctx) }
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { Recover.saveRevs(ctx) }
+            }
+            val left = lost["dropbox"] ?: emptyList()
+            lost = lost + ("dropbox" to left.filter { it.note.isNotEmpty() })
+            verifyInfo = null
+            message = "اكتمل الفحص: ${left.count { it.note.isNotEmpty() }} ملف قابل للاسترجاع في Dropbox"
+        }
     }
 
     fun restoreLost(kind: String, items: List<Lost>) = viewModelScope.launch {

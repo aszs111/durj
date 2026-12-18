@@ -122,7 +122,8 @@ fun GalleryScreen(vm: MainViewModel, openRule: Long?) {
             Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         if (mode == "place" && groups.isEmpty() && idx.isNotEmpty()) Text("لا توجد صور تحمل موقع التصوير. فعّل «حفظ الموقع» في إعدادات الكاميرا.", Modifier.padding(16.dp))
 
-        LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> rows.getOrNull(i)?.second?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+        LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.selected, { i -> rows.getOrNull(i)?.second?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
             items(rows.size, key = { i -> rows[i].second?.let { "f${it.id}" } ?: "h${rows[i].first}" }) { i ->
                 val (k, f) = rows[i]
                 if (f == null) Text(k, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
@@ -132,6 +133,8 @@ fun GalleryScreen(vm: MainViewModel, openRule: Long?) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
+        }
+        FastScroller(state, rows.size) { i -> rows.getOrNull(i)?.first }
         }
         SelectionBar(vm, extra = { Act(Icons.Default.Person, "وسم شخص") { tagDlg = true } }) { vm.selected = rows.mapNotNull { it.second?.id }.toSet() }
     }

@@ -149,13 +149,16 @@ fun FilesScreen(vm: MainViewModel) {
         }
         if (vm.scanning) Progress("جارٍ قراءة الملفات… ${vm.scanCount}", null)
         vm.transfer?.let { Progress(it, null) }
-        LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> list.getOrNull(i)?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
+        Box(Modifier.weight(1f)) {
+        LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.selected, { i -> list.getOrNull(i)?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
             items(list, key = { it.id }) { f ->
                 FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { Share.open(ctx, f.file) },
                     onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id },
                     mark = vm.highlight != null && (f.path == vm.highlight || f.name == vm.highlight))
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
+        }
+        FastScroller(state, list.size) { i -> sortLabel(list.getOrNull(i), vm.sortBy) }
         }
         SelectionBar(vm) { vm.selected = list.map { it.id }.toSet() }
         }
@@ -283,7 +286,8 @@ fun DupsScreen(vm: MainViewModel) {
                 style = MaterialTheme.typography.bodySmall, color = Warn, modifier = Modifier.padding(horizontal = 12.dp))
         }
         if (groups != null && groups.isEmpty()) Text("لا توجد ملفات مكررة 👌", Modifier.padding(24.dp))
-        LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> rows.getOrNull(i)?.second?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
+        Box(Modifier.weight(1f)) {
+        LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.selected, { i -> rows.getOrNull(i)?.second?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {
             items(rows.size, key = { i -> rows[i].second?.id?.let { "f$it" } ?: "h${rows[i].first}" }) { i ->
                 val (gi, f) = rows[i]
                 if (f == null) {
@@ -293,6 +297,8 @@ fun DupsScreen(vm: MainViewModel) {
                 } else FileRow(f, f.id in vm.selected, true, onTap = { Share.open(ctx, f.file) },
                     onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id })
             }
+        }
+        FastScroller(state, rows.size) { i -> "مجموعة ${(rows.getOrNull(i)?.first ?: 0) + 1}" }
         }
         SelectionBar(vm) { vm.selected = rows.mapNotNull { it.second?.id }.toSet() }
     }
