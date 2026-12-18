@@ -117,7 +117,22 @@ fun FilesScreen(vm: MainViewModel) {
                 }
             }
         }
-        if (source != null) CloudPane(vm) else Column(Modifier.weight(1f)) {
+        if (source == null && !aiMode) Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(vm.browse, { vm.browse = true; vm.cat = "الكل" }, label = { Text("📁 المجلدات") })
+            FilterChip(!vm.browse, { vm.browse = false; vm.folder = null }, label = { Text("كل الملفات") })
+            if (vm.browse && vm.folder != null) FilterChip(vm.showHidden, { vm.showHidden = !vm.showHidden }, label = { Text("المخفية") })
+        }
+        if (source != null) CloudPane(vm)
+        else if (vm.browse && !aiMode && vm.aiResult == null) Column(Modifier.weight(1f)) {
+            val dir = vm.folder
+            if (dir == null) BrowseHome(vm)
+            else {
+                Breadcrumb(vm, dir)
+                FolderContents(vm, dir, list, onPeek = { peek = it })
+                SelectionBar(vm) { vm.selected = list.map { it.id }.toSet() }
+            }
+        }
+        else Column(Modifier.weight(1f)) {
         vm.folder?.let { dir -> FolderBar(dir.substringAfter("/emulated/0").ifEmpty { "/" },
             onUp = { val up = dir.substringBeforeLast('/'); vm.folder = if (up.length > 1 && !up.endsWith("/emulated")) up else null },
             onClose = { vm.folder = null; vm.highlight = null }) }
@@ -140,7 +155,7 @@ fun FilesScreen(vm: MainViewModel) {
             vm.aiError?.let { Text("⚠ $it", color = Warn, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp)) }
             if (vm.aiExplain.isNotBlank()) Text("${vm.aiExplain} — ${list.size} نتيجة", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
-        } else {
+        } else if (!vm.browse || source != null) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val counts = vm.files.groupingBy { it.cat }.eachCount()
                 (listOf("الكل") + Cats.all.filter { (counts[it] ?: 0) > 0 }).forEach { c ->

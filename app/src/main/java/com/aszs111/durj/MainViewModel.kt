@@ -63,7 +63,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun go(l: Loc) {
         aiResult = null; aiExplain = ""; cat = "الكل"; query = ""; selected = emptySet(); highlight = l.target
-        if (l.src == null) folder = l.folder else { cloudSrc = l.src; cloudFolder = l.folder.ifBlank { null } }
+        if (l.src == null) { browse = true; folder = l.folder } else { cloudSrc = l.src; cloudFolder = l.folder.ifBlank { null } }
         goTo = l
     }
 
@@ -86,7 +86,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ai != null) return ai
         val q = query.trim().lowercase()
         val dir = folder
-        val base = files.filter { (dir == null || it.path.substringBeforeLast('/') == dir) && (cat == "الكل" || it.cat == cat) && (q.isEmpty() || it.name.lowercase().contains(q)) }
+        val base = files.filter { (dir == null || it.path.substringBeforeLast('/') == dir && (showHidden || !it.name.startsWith("."))) && (cat == "الكل" || it.cat == cat) && (q.isEmpty() || it.name.lowercase().contains(q)) }
         val c: Comparator<FileItem> = when (sortBy) {
             SortBy.NAME -> compareBy { it.name.lowercase() }
             SortBy.SIZE -> compareBy { it.size }
@@ -102,9 +102,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { Storage.scan(ctx) { n -> scanCount = n } }
             files = list; _byId = list.associateBy { it.id }
+            dirStats = withContext(Dispatchers.Default) { buildDirStats(list) }
             selected = emptySet(); groups = null; scanning = false
         }
     }
+
+    /** Folder browsing: true = folders view, false = flat list of all files. */
+    var browse by mutableStateOf(true)
+    var showHidden by mutableStateOf(false)
+    /** folder path → (number of files inside, recursively; total size) */
+    var dirStats by mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()); private set
+
+    private fun buildDirStats(list: List<FileItem>): Map<String, Pair<Int, Long>> {
+        val cnt = HashMap<String, Int>(); val size = HashMap<String, Long>()
+        for (f in list) {
+            var d = f.path.substringBeforeLast('/', "")
+            var depth = 0
+            while (d.length > 1 && depth++ < 40) {
+                cnt[d] = (cnt[d] ?: 0) + 1; size[d] = (size[d] ?: 0L) + f.size
+                d = d.substringBeforeLast('/', "")
+            }
+        }
+        return cnt.mapValues { (k, v) -> v to (size[k] ?: 0L) }
+    }
+
+    /** Sub-folders of the current folder, read from the disk. */
+    fun subFolders(dir: String): List<java.io.File> =
+        (java.io.File(dir).listFiles() ?: emptyArray()).filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
+            .sortedWith(when (sortBy) {
+                SortBy.SIZE -> compareByDescending<java.io.File> { dirStats[it.absolutePath]?.second ?: 0L }
+                SortBy.DATE -> compareByDescending { it.lastModified() }
+                else -> compareBy { it.name.lowercase() }
+            })
 
     fun selectedFiles() = selected.mapNotNull { _byId[it] }
 
