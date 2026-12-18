@@ -284,7 +284,9 @@ internal fun TrashPage(vm: MainViewModel) {
         val ext = com.aszs111.durj.data.Storage.extOf(name)
         PreviewDialog(com.aszs111.durj.data.FileItem(0, e.stored, name, e.size, e.time, ext, com.aszs111.durj.data.Cats.of(ext)),
             "حُذف من: " + e.original.substringBeforeLast('/').substringAfter("/0/"), "استرجاع إلى مكانه",
-            load = { java.io.File(e.stored) }, onRestore = { vm.restore(listOf(e)) }, onClose = { preview = null })
+            load = { java.io.File(e.stored) }, onRestore = { vm.restore(listOf(e)) }, onClose = { preview = null },
+            onLocate = { vm.go(com.aszs111.durj.Loc(null, e.original.substringBeforeLast('/'), e.original)) },
+            locateHint = "مكانه الأصلي: " + e.original.substringBeforeLast('/').substringAfter("/emulated/0"))
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Text("${vm.trash.size} ملف — ${Fmt.size(vm.trash.sumOf { it.size })}", style = MaterialTheme.typography.bodyMedium)

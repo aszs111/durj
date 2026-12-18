@@ -101,6 +101,7 @@ fun App(vm: MainViewModel, startTab: String?) {
             startTab == "security" -> { tool = "security"; tab = 4 }
         }
     }
+    LaunchedEffect(vm.goTo) { if (vm.goTo != null) tab = 0 }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
         val m = vm.message ?: return@LaunchedEffect

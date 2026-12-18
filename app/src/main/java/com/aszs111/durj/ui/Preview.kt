@@ -75,7 +75,8 @@ private val AV = setOf("mp4", "mkv", "mov", "3gp", "m4v", "webm", "mp3", "m4a", 
  * [restoreLabel] / [onRestore] put the action button under the preview.
  */
 @Composable
-fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: suspend () -> File, onRestore: () -> Unit, onClose: () -> Unit) {
+fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: suspend () -> File, onRestore: () -> Unit, onClose: () -> Unit,
+                  onLocate: (() -> Unit)? = null, locateHint: String = "") {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DurjTheme {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -97,6 +98,11 @@ fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: sus
                             r.isFailure -> Text("تعذر فتح الملف: ${r.exceptionOrNull()?.message ?: ""}", color = Color.White, modifier = Modifier.padding(20.dp))
                             else -> Viewer(r.getOrThrow(), item)
                         }
+                    }
+                    if (onLocate != null) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton({ onClose(); onLocate() }) { Text("📁 اذهب إلى موقعه") }
+                        Spacer(Modifier.padding(4.dp))
+                        Ellip(locateHint, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (restoreLabel != null) Button({ onRestore(); onClose() }, Modifier.weight(1f)) { Text(restoreLabel) }

@@ -75,7 +75,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
                 if (kind == "system") { setPending(listOf(l)); Recover.restoreSystemRequest(ctx, listOf(l.ref))?.let(launchSystem) }
                 else vm.restoreLost(kind, listOf(l))
             },
-            onClose = { preview = null })
+            onClose = { preview = null },
+            onLocate = locOf(kind, l)?.let { loc -> { vm.go(loc) } },
+            locateHint = locOf(kind, l)?.let { (if (it.src != null) it.src.label + ":" else "") + it.folder.substringAfter("/emulated/0").ifEmpty { "/" } } ?: "")
     }
     run {
         LaunchedEffect(kind) { if (vm.lost[kind] == null) vm.loadLost(kind) }
@@ -142,4 +144,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
             }
         }
     }
+}
+
+
+/** Where a recoverable file is right now (local folder, or its folder in Dropbox). Drive trash has no folder until restored. */
+private fun locOf(kind: String, l: com.aszs111.durj.recover.Lost): com.aszs111.durj.Loc? = when (kind) {
+    "system", "hidden" -> com.aszs111.durj.Loc(null, l.item.path.substringBeforeLast('/'), l.item.path)
+    "dropbox" -> com.aszs111.durj.Loc(com.aszs111.durj.cloud.Src.DROPBOX, l.item.path.substringBeforeLast('/'), l.item.path)
+    else -> null
 }
