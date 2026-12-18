@@ -65,6 +65,16 @@ fun RecoverPage(vm: MainViewModel) {
 private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainViewModel, kind: String, sel: Set<Long>, setSel: (Set<Long>) -> Unit,
                                                                      launchSystem: (android.app.PendingIntent) -> Unit) {
     val ctx = LocalContext.current
+    var preview by remember(kind) { mutableStateOf<com.aszs111.durj.recover.Lost?>(null) }
+    preview?.let { l ->
+        PreviewDialog(l.item, l.note, if (kind == "hidden") "نسخ إلى التنزيلات/مسترجع" else "استرجاع إلى مكانه",
+            load = { Recover.previewFile(ctx, kind, l) },
+            onRestore = {
+                if (kind == "system") Recover.restoreSystemRequest(ctx, listOf(l.ref))?.let(launchSystem)
+                else vm.restoreLost(kind, listOf(l))
+            },
+            onClose = { preview = null })
+    }
     run {
         LaunchedEffect(kind) { if (vm.lost[kind] == null) vm.loadLost(kind) }
         val list = vm.lost[kind] ?: emptyList()
@@ -85,7 +95,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
             items(list.size, key = { i -> list[i].item.id }) { i ->
                 val l = list[i]; val id = l.item.id
                 Column {
-                    FileRow(l.item, id in sel, true, onTap = { if (kind == "hidden" || kind == "system") Share.open(ctx, java.io.File(l.item.path)) },
+                    FileRow(l.item, id in sel, true, onTap = { preview = l },
                         onCheck = { setSel(if (id in sel) sel - id else sel + id) })
                     if (l.note.isNotBlank()) Text(l.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 64.dp, bottom = 4.dp))

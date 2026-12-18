@@ -278,6 +278,14 @@ private fun CodePage(vm: MainViewModel) {
 internal fun TrashPage(vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.loadTrash() }
     var sel by remember { mutableStateOf(setOf<String>()) }
+    var preview by remember { mutableStateOf<com.aszs111.durj.data.Trash.Entry?>(null) }
+    preview?.let { e ->
+        val name = e.original.substringAfterLast('/')
+        val ext = com.aszs111.durj.data.Storage.extOf(name)
+        PreviewDialog(com.aszs111.durj.data.FileItem(0, e.stored, name, e.size, e.time, ext, com.aszs111.durj.data.Cats.of(ext)),
+            "حُذف من: " + e.original.substringBeforeLast('/').substringAfter("/0/"), "استرجاع إلى مكانه",
+            load = { java.io.File(e.stored) }, onRestore = { vm.restore(listOf(e)) }, onClose = { preview = null })
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Text("${vm.trash.size} ملف — ${Fmt.size(vm.trash.sumOf { it.size })}", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,8 +295,8 @@ internal fun TrashPage(vm: MainViewModel) {
         }
         LazyColumn(Modifier.weight(1f)) {
             items(vm.trash, key = { it.stored }) { e ->
-                Row(Modifier.fillMaxWidth().clickable { sel = if (e.stored in sel) sel - e.stored else sel + e.stored }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CheckCircle(e.stored in sel)
+                Row(Modifier.fillMaxWidth().clickable { preview = e }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CheckCircle(e.stored in sel, Modifier.clickable { sel = if (e.stored in sel) sel - e.stored else sel + e.stored })
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Ellip(e.original.substringAfterLast('/'))
                         Ellip("${Fmt.size(e.size)} — حُذف ${Fmt.date(e.time)}", style = MaterialTheme.typography.bodySmall)

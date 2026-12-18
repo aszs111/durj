@@ -168,4 +168,19 @@ object Recover {
             try { Http.call("POST", "https://www.googleapis.com/drive/v3/files/${l.ref}", h, "{\"trashed\":false}".toByteArray()); true } catch (e: Exception) { false }
         }
     }
+
+    // ---------- preview: get a readable local copy before restoring ----------
+    /** Local files are read in place; cloud files are downloaded to the cache. */
+    fun previewFile(c: Context, kind: String, l: Lost): File {
+        if (kind == "system" || kind == "hidden" || kind == "durj") return File(l.item.path)
+        val dest = File(c.cacheDir, "preview/" + kind + "_" + l.item.name)
+        if (dest.exists() && dest.length() > 0) return dest
+        dest.parentFile?.mkdirs()
+        if (kind == "dropbox") {
+            val revs = dbx(c, "files/list_revisions", JSONObject().put("path", l.ref).put("mode", "path").put("limit", 1)).getJSONArray("entries")
+            val rev = revs.getJSONObject(0).getString("rev")
+            Dropbox.download(c, "rev:$rev", dest)
+        } else Drive.download(c, l.ref, dest)
+        return dest
+    }
 }
