@@ -128,7 +128,7 @@ fun GalleryScreen(vm: MainViewModel, openRule: Long?) {
                 val (k, f) = rows[i]
                 if (f == null) Text(k, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
                 else {
-                    FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { vm.view(f) },
+                    FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { vm.view(f, rows.mapNotNull { it.second }) },
                         onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id })
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }

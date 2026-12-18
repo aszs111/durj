@@ -64,6 +64,7 @@ import com.aszs111.durj.data.Fmt
 import com.aszs111.durj.data.Storage
 import com.aszs111.durj.transfer.Share
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -117,12 +118,12 @@ fun PreviewDialog(item: FileItem, note: String, restoreLabel: String?, load: sus
 }
 
 @Composable
-private fun Viewer(f: File, item: FileItem) {
+private fun Viewer(f: File, item: FileItem, active: Boolean = true) {
     val ext = item.ext.ifEmpty { com.aszs111.durj.recover.Recover.sniff(f) ?: "" }
     when {
         Storage.extOf(f.name) == "pdf" || ext == "pdf" -> PdfView(f)
         ImgExt.isImage(ext) -> ImageView(f)
-        ext in AV -> AvView(f, ext)
+        ext in AV -> if (active) AvView(f, ext) else Text("▶", color = Color.White, fontSize = 64.sp)
         ext in TEXT -> TextView(f, ext)
         else -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(20.dp)) {
             Text("لا يمكن عرض هذا النوع (${ext.ifEmpty { "غير معروف" }}) داخل دُرج.", color = Color.White)
@@ -153,7 +154,7 @@ private fun ImageView(f: File) {
     val b = bmp
     if (b == null) Text("تعذر عرض الصورة (قد تكون تالفة)", color = Color.White)
     else Image(b.asImageBitmap(), null, contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize().transformable(st).graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y))
+        modifier = Modifier.fillMaxSize().transformable(st, canPan = { scale > 1f }).graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y))
 }
 
 @Composable
@@ -274,6 +275,62 @@ fun PeekCard(item: FileItem, selected: Boolean, onOpen: () -> Unit, onSelect: ()
                         Act(androidx.compose.material.icons.Icons.Default.CheckCircle, if (selected) "إلغاء التحديد" else "تحديد") { onSelect(); onDismiss() }
                         Act(androidx.compose.material.icons.Icons.Default.Share, "مشاركة") { onShare(); onDismiss() }
                         Act(androidx.compose.material.icons.Icons.Default.Delete, "للسلة") { onTrash(); onDismiss() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * Full-screen viewer that swipes through a list (swipe right for the next file, in Arabic order)
+ * with an automatic slideshow.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun SwipeViewer(items: List<FileItem>, start: Int, onClose: () -> Unit, onLocate: (FileItem) -> Unit, onExternal: (FileItem) -> Unit) {
+    if (items.isEmpty()) { onClose(); return }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start.coerceIn(0, items.lastIndex)) { items.size }
+    var playing by remember { mutableStateOf(false) }
+    var seconds by remember { mutableStateOf(3) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(playing, pager.currentPage, seconds) {
+        if (!playing) return@LaunchedEffect
+        kotlinx.coroutines.delay(seconds * 1000L)
+        if (pager.currentPage < items.lastIndex) pager.animateScrollToPage(pager.currentPage + 1) else playing = false
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DurjTheme {
+            Surface(Modifier.fillMaxSize(), color = Color(0xFF111111)) {
+                Column(Modifier.fillMaxSize()) {
+                    val cur = items[pager.currentPage]
+                    Column(Modifier.background(MaterialTheme.colorScheme.background).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Ellip(cur.name, style = MaterialTheme.typography.titleMedium)
+                        Text("${pager.currentPage + 1} من ${items.size} — ${Fmt.size(cur.size)} — ${Fmt.date(cur.date)}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1,
+                        key = { items[it].id }) { page ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Viewer(items[page].file, items[page], active = page == pager.currentPage && !pager.isScrollInProgress)
+                        }
+                    }
+                    Column(Modifier.background(MaterialTheme.colorScheme.background).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            Button({ playing = !playing }) { Text(if (playing) "⏸ إيقاف" else "▶ عرض تلقائي") }
+                            listOf(2, 3, 5).forEach { sec ->
+                                androidx.compose.material3.FilterChip(seconds == sec, { seconds = sec }, label = { Text("$sec ث") })
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            OutlinedButton({ onClose(); onLocate(cur) }) { Text("📁 موقعه") }
+                            OutlinedButton({ onExternal(cur) }) { Text("فتح بتطبيق آخر") }
+                            OutlinedButton({ scope.launch { pager.scrollToPage(0) } }) { Text("⏮ الأولى") }
+                            OutlinedButton(onClose) { Text("إغلاق") }
+                        }
                     }
                 }
             }

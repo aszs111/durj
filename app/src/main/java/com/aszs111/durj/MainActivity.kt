@@ -112,13 +112,10 @@ fun App(vm: MainViewModel, startTab: String?) {
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && loc != null) { vm.go(loc); tab = 0 }
     }
 
-    vm.viewing?.let { f ->
-        com.aszs111.durj.ui.PreviewDialog(f, f.path.substringBeforeLast('/').substringAfter("/emulated/0"), null,
-            load = { f.file }, onRestore = {}, onClose = { vm.viewing = null },
-            onLocate = { vm.viewing = null; vm.go(Loc(null, f.path.substringBeforeLast('/'), f.path)) },
-            locateHint = f.path.substringBeforeLast('/').substringAfter("/emulated/0"),
-            onExternal = { com.aszs111.durj.transfer.Share.openWith(ctx, f.file) })
-    }
+    if (vm.viewing != null) com.aszs111.durj.ui.SwipeViewer(vm.viewList, vm.viewIndex,
+        onClose = { vm.viewing = null },
+        onLocate = { f -> vm.viewing = null; vm.go(Loc(null, f.path.substringBeforeLast('/'), f.path)) },
+        onExternal = { f -> com.aszs111.durj.transfer.Share.openWith(ctx, f.file) })
     val tabs = listOf("الملفات" to Icons.Default.Folder, "المكررات" to Icons.Default.ContentCopy, "الصور" to Icons.Default.PhotoLibrary,
         "النقل" to Icons.Default.SwapHoriz, "الأدوات" to Icons.Default.Build)
     Scaffold(

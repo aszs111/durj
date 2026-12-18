@@ -66,8 +66,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inApp() = ctx.getSharedPreferences("view", android.content.Context.MODE_PRIVATE).getBoolean("inapp", true)
     fun setInApp(on: Boolean) = ctx.getSharedPreferences("view", android.content.Context.MODE_PRIVATE).edit().putBoolean("inapp", on).apply()
     /** Tap on a file: Durj's viewer for common types, otherwise the system (which offers «Always»). */
-    fun view(f: FileItem) {
-        if (inApp() && f.ext in VIEWABLE) viewing = f else com.aszs111.durj.transfer.Share.open(ctx, f.file)
+    var viewList by mutableStateOf<List<FileItem>>(emptyList()); private set
+    var viewIndex by mutableStateOf(0); private set
+    fun view(f: FileItem, list: List<FileItem> = listOf(f)) {
+        if (inApp() && f.ext in VIEWABLE) {
+            val l = list.filter { it.ext in VIEWABLE }.ifEmpty { listOf(f) }
+            viewList = l; viewIndex = l.indexOfFirst { it.id == f.id }.coerceAtLeast(0); viewing = f
+        } else com.aszs111.durj.transfer.Share.open(ctx, f.file)
     }
 
     fun say(m: String, loc: Loc? = null) { msgLoc = loc; message = m }
