@@ -122,7 +122,7 @@ object Recover {
                 if (o.optString(".tag") != "deleted") continue
                 val name = o.getString("name")
                 if (!name.contains('.')) continue // most folders have no extension
-                out += Lost(mk(name, o.optString("path_display"), 0, 0), o.optString("path_lower"), "محذوف من Dropbox")
+                out += Lost(mk(name, o.optString("path_display"), 0, 0), o.optString("path_lower"))
             }
             progress(out.size)
             if (!r.optBoolean("has_more")) break

@@ -95,7 +95,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
             items(list.size, key = { i -> list[i].item.id }) { i ->
                 val l = list[i]; val id = l.item.id
                 Column {
-                    FileRow(l.item, id in sel, true, onTap = { preview = l },
+                    FileRow(l.item, id in sel, sel.isNotEmpty(), onTap = { preview = l },
                         onCheck = { setSel(if (id in sel) sel - id else sel + id) })
                     if (l.note.isNotBlank()) Text(l.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 64.dp, bottom = 4.dp))

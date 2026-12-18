@@ -165,8 +165,8 @@ fun FileRow(f: FileItem, isSel: Boolean, selecting: Boolean, onTap: () -> Unit, 
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(Fmt.size(f.size), style = MaterialTheme.typography.bodySmall)
-            Text(Fmt.date(f.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (f.size > 0) Text(Fmt.size(f.size), style = MaterialTheme.typography.bodySmall)
+            if (f.date > 0) Text(Fmt.date(f.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
