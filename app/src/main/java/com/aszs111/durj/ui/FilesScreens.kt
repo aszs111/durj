@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DriveFileMove
@@ -77,8 +78,15 @@ fun FilesScreen(vm: MainViewModel) {
     var useGemini by remember { mutableStateOf(com.aszs111.durj.ai.AiPrefs.key(ctx).isNotBlank()) }
     var aiText by remember { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
+    var source by remember { mutableStateOf<com.aszs111.durj.cloud.Src?>(null) }
 
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(source == null, { source = null }, label = { Text("الجوال") })
+            com.aszs111.durj.cloud.Src.entries.forEach { s ->
+                FilterChip(source == s, { source = s; vm.cloudSrc = s; vm.cat = "الكل" }, label = { Text(s.label) })
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!aiMode) OutlinedTextField(vm.query, { vm.query = it }, Modifier.weight(1f), placeholder = { Text("بحث بالاسم") },
                 leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
@@ -99,6 +107,11 @@ fun FilesScreen(vm: MainViewModel) {
                     DropdownMenuItem(text = { Text(if (vm.desc) "تنازلي ↓ (اضغط للعكس)" else "تصاعدي ↑ (اضغط للعكس)") }, onClick = { vm.desc = !vm.desc; sortMenu = false })
                 }
             }
+        }
+        if (source != null) CloudPane(vm) else Column(Modifier.weight(1f)) {
+        if (!aiMode && vm.aiExplain.isNotBlank()) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(vm.aiExplain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            TextButton({ vm.clearAi() }) { Text("إلغاء") }
         }
         if (aiMode) {
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -123,6 +136,7 @@ fun FilesScreen(vm: MainViewModel) {
             }
         }
         if (vm.scanning) Progress("جارٍ قراءة الملفات… ${vm.scanCount}", null)
+        vm.transfer?.let { Progress(it, null) }
         LazyColumn(Modifier.weight(1f).dragSelect(state, vm.selected, { i -> list.getOrNull(i)?.id }) { vm.selected = it }, state = state) {
             items(list, key = { it.id }) { f ->
                 FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { Share.open(ctx, f.file) },
@@ -131,6 +145,7 @@ fun FilesScreen(vm: MainViewModel) {
             }
         }
         SelectionBar(vm) { vm.selected = list.map { it.id }.toSet() }
+        }
     }
 }
 
@@ -141,6 +156,7 @@ fun SelectionBar(vm: MainViewModel, extra: (@Composable () -> Unit)? = null, sel
     var confirm by remember { mutableStateOf<String?>(null) }
     var moveDlg by remember { mutableStateOf(false) }
     var renameDlg by remember { mutableStateOf(false) }
+    var uploadDlg by remember { mutableStateOf(false) }
     val sel = vm.selectedFiles()
     Surface(tonalElevation = 6.dp, shadowElevation = 8.dp) {
         Column(Modifier.fillMaxWidth().padding(8.dp)) {
@@ -153,6 +169,7 @@ fun SelectionBar(vm: MainViewModel, extra: (@Composable () -> Unit)? = null, sel
                 Act(Icons.Default.Share, "مشاركة") { Share.share(ctx, sel.map { it.file }) }
                 Act(Icons.Default.Bluetooth, "بلوتوث") { Share.bluetooth(ctx, sel.map { it.file }) }
                 Act(Icons.Default.DriveFileMove, "نقل/نسخ") { moveDlg = true }
+                Act(Icons.Default.CloudUpload, "للسحابة") { uploadDlg = true }
                 if (sel.size == 1) Act(Icons.Default.Edit, "تسمية") { renameDlg = true }
                 Act(Icons.Default.Delete, "للسلة") { confirm = "trash" }
                 Act(Icons.Default.DeleteForever, "حذف نهائي") { confirm = "forever" }
@@ -168,6 +185,7 @@ fun SelectionBar(vm: MainViewModel, extra: (@Composable () -> Unit)? = null, sel
             confirmButton = { Button({ if (kind == "trash") vm.trashSelected() else vm.deleteSelectedForever(); confirm = null }) { Text("تأكيد") } },
             dismissButton = { TextButton({ confirm = null }) { Text("إلغاء") } })
     }
+    if (uploadDlg) UploadDialog(vm) { uploadDlg = false }
     if (moveDlg) MoveDialog(onDismiss = { moveDlg = false }) { dir, copy -> vm.moveSelected(dir, copy); moveDlg = false }
     if (renameDlg && sel.size == 1) {
         var name by remember { mutableStateOf(sel[0].name) }

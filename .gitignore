@@ -6,3 +6,5 @@ local.properties
 app/src/main/res/font/markazi.ttf
 app/src/main/assets/markazi.ttf
 app/src/main/assets/stalkerware.yaml
+app/durj.keystore
+*.keystore

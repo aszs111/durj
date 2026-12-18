@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aszs111.durj.ai.AiQuery
+import com.aszs111.durj.cloud.Cloud
+import com.aszs111.durj.cloud.CloudFile
+import com.aszs111.durj.cloud.Src
 import com.aszs111.durj.ai.AiSearch
 import com.aszs111.durj.ai.Gemini
 import com.aszs111.durj.ai.ImageIndex
@@ -256,6 +259,111 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun tagSelected(name: String) = viewModelScope.launch {
         withContext(Dispatchers.IO) { Gallery.tag(ctx, selectedFiles().map { it.path }, name.trim(), true) }
         message = "وُسمت ${selected.size} صورة باسم «${name.trim()}»"; selected = emptySet(); galleryVersion++
+    }
+
+    // ---------- cloud (Dropbox / Google Drive) ----------
+    var cloudSrc by mutableStateOf(Src.DROPBOX)
+    var cloud by mutableStateOf<Map<Src, List<CloudFile>>>(emptyMap()); private set
+    var cloudLoading by mutableStateOf<Int?>(null); private set
+    var cloudSel by mutableStateOf<Set<Long>>(emptySet())
+    var cloudDups by mutableStateOf<List<List<CloudFile>>?>(null); private set
+    var transfer by mutableStateOf<String?>(null); private set
+    var cloudVersion by mutableStateOf(0); private set
+
+    fun cloudChanged() { cloudVersion++ }
+    fun cloudFiles(): List<CloudFile> = cloud[cloudSrc] ?: emptyList()
+    private fun cloudById() = cloudFiles().associateBy { it.item.id }
+
+    fun loadCloud(s: Src = cloudSrc) = viewModelScope.launch {
+        cloudLoading = 0
+        try {
+            val l = withContext(Dispatchers.IO) { Cloud.list(ctx, s) { cloudLoading = it } }
+            cloud = cloud + (s to l); cloudSel = emptySet(); cloudDups = null
+        } catch (e: Exception) { message = "تعذر جلب ملفات ${s.label}: ${e.message}" }
+        cloudLoading = null
+    }
+
+    fun cloudVisible(): List<CloudFile> {
+        val q = query.trim().lowercase()
+        val base = cloudFiles().filter { (cat == "الكل" || it.item.cat == cat) && (q.isEmpty() || it.item.name.lowercase().contains(q)) }
+        val c: Comparator<CloudFile> = when (sortBy) {
+            SortBy.NAME -> compareBy { it.item.name.lowercase() }
+            SortBy.SIZE -> compareBy { it.item.size }
+            SortBy.TYPE -> compareBy<CloudFile> { it.item.ext }.thenBy { it.item.name.lowercase() }
+            SortBy.DATE -> compareBy { it.item.date }
+        }
+        return if (desc) base.sortedWith(c.reversed()) else base.sortedWith(c)
+    }
+
+    fun findCloudDups(byName: Boolean) {
+        cloudDups = Cloud.dupGroups(cloudFiles(), byName).sortedByDescending { g -> g.drop(1).sumOf { it.item.size } }
+        cloudSel = emptySet()
+    }
+    fun clearCloudDups() { cloudDups = null }
+
+    fun cloudAutoSelect(keepOldest: Boolean) {
+        cloudSel = (cloudDups ?: return).flatMap { g ->
+            val k = if (keepOldest) g.minBy { it.item.date } else g.minBy { it.item.path.length }
+            g.filter { it !== k }.map { it.item.id }
+        }.toSet()
+    }
+
+    fun deleteCloudSelected() = viewModelScope.launch {
+        val m = cloudById(); val fs = cloudSel.mapNotNull { m[it] }
+        var ok = 0
+        withContext(Dispatchers.IO) { fs.forEachIndexed { i, f -> transfer = "حذف ${i + 1} من ${fs.size}"; try { Cloud.delete(ctx, f); ok++ } catch (_: Exception) {} } }
+        transfer = null
+        val gone = fs.map { it.item.id }.toSet()
+        cloud = cloud + (cloudSrc to cloudFiles().filter { it.item.id !in gone })
+        cloudDups = cloudDups?.map { g -> g.filter { it.item.id !in gone } }?.filter { it.size > 1 }
+        cloudSel = emptySet(); message = "نُقل $ok ملف إلى سلة ${cloudSrc.label} (يمكن استعادتها من هناك)"
+    }
+
+    fun downloadCloudSelected() = viewModelScope.launch {
+        val m = cloudById(); val fs = cloudSel.mapNotNull { m[it] }
+        val dir = File(android.os.Environment.getExternalStorageDirectory(), "Download/" + cloudSrc.label)
+        var ok = 0
+        withContext(Dispatchers.IO) {
+            fs.forEachIndexed { i, f ->
+                transfer = "تنزيل ${i + 1} من ${fs.size}: ${f.item.name}"
+                try { val t = Storage.uniqueTarget(dir, f.item.name); Cloud.download(ctx, f, t); ok++ } catch (_: Exception) {}
+            }
+            Storage.rescan(ctx, listOf(dir.absolutePath))
+        }
+        transfer = null; cloudSel = emptySet(); message = "نُزّل $ok ملف إلى التنزيلات/${cloudSrc.label}"
+    }
+
+    /** Opens a cloud file: downloads it to the cache first. */
+    fun openCloud(f: CloudFile) = viewModelScope.launch {
+        transfer = "فتح ${f.item.name}…"
+        try {
+            val t = File(ctx.cacheDir, "cloud/" + f.item.name)
+            withContext(Dispatchers.IO) { if (!(t.exists() && t.length() == f.item.size)) Cloud.download(ctx, f, t) }
+            com.aszs111.durj.transfer.Share.open(ctx, t)
+        } catch (e: Exception) { message = "تعذر الفتح: ${e.message}" }
+        transfer = null
+    }
+
+    fun uploadSelected(s: Src, folder: String) = viewModelScope.launch {
+        val fs = selectedFiles()
+        var ok = 0
+        withContext(Dispatchers.IO) {
+            fs.forEachIndexed { i, f ->
+                try {
+                    Cloud.upload(ctx, s, f.file, folder) { b -> transfer = "رفع ${i + 1} من ${fs.size} إلى ${s.label}: ${f.name} — ${(b * 100 / f.size.coerceAtLeast(1))}٪" }
+                    ok++
+                } catch (e: Exception) { message = "تعذر رفع ${f.name}: ${e.message}" }
+            }
+        }
+        transfer = null; selected = emptySet(); message = "رُفع $ok ملف إلى ${s.label}/${folder.trim('/')}"
+        if (cloud.containsKey(s)) loadCloud(s)
+    }
+
+    /** Shows (in the Files tab) phone files that already have a copy in the current cloud. */
+    fun showBackedUp() {
+        val l = Cloud.backedUp(files, cloudFiles())
+        aiResult = l.sortedByDescending { it.size }
+        aiExplain = "ملفات على الجوال لها نسخة في ${cloudSrc.label} (بالاسم والحجم): ${l.size} — ${com.aszs111.durj.data.Fmt.size(l.sumOf { it.size })}"
     }
 
     override fun onCleared() { server?.stop(); super.onCleared() }

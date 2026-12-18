@@ -14,10 +14,22 @@ android {
         versionCode = 1
         versionName = "1.0.0"
     }
+    val ks = file("durj.keystore")
+    signingConfigs {
+        create("durj") {
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = System.getenv("DURJ_KS_PASS")
+                keyAlias = "durj"
+                keyPassword = System.getenv("DURJ_KS_PASS")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // fixed key (from the DURJ_KEYSTORE secret) so updates install over each other and Google sign-in works
+            signingConfig = if (ks.exists()) signingConfigs.getByName("durj") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -46,4 +58,5 @@ dependencies {
     implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 }
