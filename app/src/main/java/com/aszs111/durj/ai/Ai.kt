@@ -220,14 +220,54 @@ object AiSearch {
             (labels[f.path]?.let { l -> q.labels.any { l.contains(it) } } ?: false))
     }
 
-    /** Offline fallback: words matched against names and image labels via the Arabic dictionary. */
-    fun offline(files: List<FileItem>, text: String, labels: Map<String, String>): List<FileItem> {
-        val words = text.trim().split(Regex("\\s+")).filter { it.length > 1 }
-        if (words.isEmpty()) return emptyList()
-        val lbl = words.mapNotNull { w -> ImageIndex.arabic[w] ?: ImageIndex.arabic[w.removePrefix("ال")] ?: w.lowercase().takeIf { it.all { c -> c in 'a'..'z' } } }
-        return files.filter { f ->
-            val n = f.name.lowercase()
-            words.any { n.contains(it.lowercase()) } || (labels[f.path]?.let { l -> lbl.any { l.contains(it) } } ?: false)
+    /** Offline understanding of common Arabic requests: types, times, sources, size, then words. */
+    fun parseOffline(text: String, now: Long = System.currentTimeMillis()): AiQuery {
+        var t = " " + text.trim().replace(Regex("[،,.؟?]"), " ") + " "
+        val cats = mutableListOf<String>(); val exts = mutableListOf<String>(); val paths = mutableListOf<String>()
+        val explain = mutableListOf<String>()
+        fun has(vararg w: String): Boolean { val hit = w.any { t.contains(" $it ") || t.contains(" ال$it ") }; if (hit) w.forEach { t = t.replace(" $it ", " ").replace(" ال$it ", " ") }; return hit }
+        if (has("صور", "صورة", "الصور", "photos", "images")) { cats += "صور"; explain += "صور" }
+        if (has("فيديو", "فيديوهات", "مقاطع", "مقطع", "videos")) { cats += "فيديو"; explain += "فيديو" }
+        if (has("صوت", "صوتيات", "تسجيلات", "تسجيل", "اغاني", "محاضرات")) { cats += "صوت"; explain += "صوت" }
+        if (has("pdf", "PDF", "بي دي اف")) { exts += "pdf"; explain += "PDF" }
+        if (has("كتب", "كتاب")) { exts += listOf("pdf", "epub"); explain += "كتب" }
+        if (has("مستندات", "مستند", "وثائق", "وورد")) { cats += "مستندات"; explain += "مستندات" }
+        if (has("تطبيقات", "apk", "برامج")) { cats += "تطبيقات"; explain += "تطبيقات" }
+        if (has("مضغوط", "مضغوطة", "zip", "أرشيف")) { cats += "أرشيف"; explain += "ملفات مضغوطة" }
+        if (has("واتساب", "واتس", "whatsapp")) { paths += "whatsapp"; explain += "من واتساب" }
+        if (has("تيليجرام", "تلغرام", "تليجرام", "telegram")) { paths += "telegram"; explain += "من تيليجرام" }
+        if (has("التنزيلات", "تنزيلات", "المحملة", "download")) { paths += "download"; explain += "من التنزيلات" }
+        if (has("الكاميرا", "كاميرا", "camera")) { paths += "dcim"; explain += "من الكاميرا" }
+        if (has("لقطات", "سكرين", "screenshots")) { paths += "screenshot"; t = t.replace(" الشاشة ", " ").replace(" شاشة ", " "); explain += "لقطات الشاشة" }
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        fun startOfDay(c: java.util.Calendar) = c.apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        var from: Long? = null; var to: Long? = null
+        fun phrase(vararg p: String): Boolean { val hit = p.any { t.contains(it) }; if (hit) p.forEach { t = t.replace(it, " ") }; return hit }
+        when {
+            phrase("اليوم") -> { from = startOfDay(cal.clone() as java.util.Calendar).timeInMillis; explain += "اليوم" }
+            phrase("أمس", "امس", "البارحة") -> { val c = startOfDay(cal.clone() as java.util.Calendar); to = c.timeInMillis; c.add(java.util.Calendar.DAY_OF_MONTH, -1); from = c.timeInMillis; explain += "أمس" }
+            phrase("الأسبوع الماضي", "الاسبوع الماضي") -> { val c = startOfDay(cal.clone() as java.util.Calendar); c.add(java.util.Calendar.DAY_OF_MONTH, -7); to = c.timeInMillis; c.add(java.util.Calendar.DAY_OF_MONTH, -7); from = c.timeInMillis; explain += "الأسبوع الماضي" }
+            phrase("هذا الأسبوع", "هذا الاسبوع", "الأسبوع", "الاسبوع") -> { val c = startOfDay(cal.clone() as java.util.Calendar); c.add(java.util.Calendar.DAY_OF_MONTH, -7); from = c.timeInMillis; explain += "آخر أسبوع" }
+            phrase("الشهر الماضي") -> { val c = startOfDay(cal.clone() as java.util.Calendar); c.set(java.util.Calendar.DAY_OF_MONTH, 1); to = c.timeInMillis; c.add(java.util.Calendar.MONTH, -1); from = c.timeInMillis; explain += "الشهر الماضي" }
+            phrase("هذا الشهر", "الشهر") -> { val c = startOfDay(cal.clone() as java.util.Calendar); c.set(java.util.Calendar.DAY_OF_MONTH, 1); from = c.timeInMillis; explain += "هذا الشهر" }
+            phrase("السنة الماضية", "العام الماضي") -> { val c = startOfDay(cal.clone() as java.util.Calendar); c.set(java.util.Calendar.DAY_OF_YEAR, 1); to = c.timeInMillis; c.add(java.util.Calendar.YEAR, -1); from = c.timeInMillis; explain += "السنة الماضية" }
+            phrase("هذه السنة", "هذا العام", "السنة") -> { val c = startOfDay(cal.clone() as java.util.Calendar); c.set(java.util.Calendar.DAY_OF_YEAR, 1); from = c.timeInMillis; explain += "هذه السنة" }
         }
+        Regex("\\b(19|20)\\d{2}\\b").find(t)?.let { m ->
+            val y = m.value.toInt(); val c = java.util.Calendar.getInstance().apply { clear(); set(y, 0, 1) }
+            from = c.timeInMillis; c.add(java.util.Calendar.YEAR, 1); to = c.timeInMillis; t = t.replace(m.value, " "); explain += "سنة $y"
+        }
+        var minSize: Long? = null
+        if (has("كبيرة", "الكبيرة", "كبير", "الكبير", "ضخمة")) { minSize = 50L shl 20; explain += "أكبر من 50 ميغا" }
+        has("في", "من", "على", "عن", "التي", "الذي", "كل", "ملفات", "الملفات", "ملف", "جميع", "اعرض", "ابحث", "هات")
+        val words = t.trim().split(Regex("\\s+")).filter { it.length > 1 }
+        val labels = words.mapNotNull { w -> ImageIndex.arabic[w] ?: ImageIndex.arabic[w.removePrefix("ال")] ?: w.lowercase().takeIf { it.all { c -> c in 'a'..'z' } } }
+        if (words.isNotEmpty()) explain += "«" + words.joinToString(" ") + "»"
+        return AiQuery(words, labels, cats, exts, from, to, minSize, null, paths, explain.joinToString("، ").ifEmpty { "بحث" })
+    }
+
+    fun offline(files: List<FileItem>, text: String, labels: Map<String, String>): Pair<List<FileItem>, String> {
+        val q = parseOffline(text)
+        return apply(files, q, labels) to q.explain
     }
 }

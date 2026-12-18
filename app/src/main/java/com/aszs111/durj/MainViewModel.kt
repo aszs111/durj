@@ -160,8 +160,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 aiResult = AiSearch.apply(files, q, labels).sortedByDescending { it.date }
                 aiExplain = q.explain
             } else {
-                aiResult = AiSearch.offline(files, text, labels).sortedByDescending { it.date }
-                aiExplain = "بحث على الجهاز في الأسماء ومحتوى الصور"
+                val (r, ex) = AiSearch.offline(files, text, labels)
+                aiResult = r.sortedByDescending { it.date }
+                aiExplain = "على الجهاز: $ex"
             }
             if (aiResult?.isEmpty() == true) aiExplain = aiExplain + " — لا توجد نتائج"
         } catch (e: Exception) { aiError = e.message ?: "خطأ غير معروف" } finally { aiBusy = false }

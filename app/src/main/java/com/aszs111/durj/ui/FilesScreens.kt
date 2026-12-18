@@ -97,7 +97,7 @@ fun FilesScreen(vm: MainViewModel) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!aiMode) OutlinedTextField(vm.query, { vm.query = it }, Modifier.weight(1f), placeholder = { Text("بحث بالاسم") },
+            if (!aiMode) OutlinedTextField(vm.query, { vm.query = it }, Modifier.weight(1f), placeholder = { Text("بحث في أسماء الملفات") },
                 leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
             else OutlinedTextField(aiText, { aiText = it }, Modifier.weight(1f), placeholder = { Text("صف ما تبحث عنه… مثل: صور البحر الصيف الماضي") },
                 leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, singleLine = true,
@@ -147,6 +147,14 @@ fun FilesScreen(vm: MainViewModel) {
                     FilterChip(vm.cat == c, { vm.cat = c }, label = { Text(if (c == "الكل") "الكل ${vm.files.size}" else "$c ${counts[c]}") })
                 }
             }
+        }
+        if (!aiMode && vm.query.isNotBlank() && list.isEmpty() && !vm.scanning) Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("لا يوجد ملف في اسمه «${vm.query}».", style = MaterialTheme.typography.bodyMedium)
+            Button({ aiText = vm.query; vm.query = ""; aiMode = true; vm.aiSearch(aiText, useGemini) }, Modifier.padding(top = 8.dp)) {
+                Text("✨ ابحث بحثًا ذكيًا عن «${vm.query}»")
+            }
+            Text("البحث الذكي يفهم مثل: صور هذا الشهر، فيديو واتساب، كتب PDF الكبيرة، صور 2024.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         if (vm.scanning) Progress("جارٍ قراءة الملفات… ${vm.scanCount}", null)
         vm.transfer?.let { Progress(it, null) }
