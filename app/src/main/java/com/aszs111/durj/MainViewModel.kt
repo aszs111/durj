@@ -63,6 +63,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun go(l: Loc) {
         aiResult = null; aiExplain = ""; cat = "الكل"; query = ""; selected = emptySet(); highlight = l.target
+        source = l.src
         if (l.src == null) { browse = true; folder = l.folder } else { cloudSrc = l.src; cloudFolder = l.folder.ifBlank { null } }
         goTo = l
     }
@@ -184,15 +185,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiBusy = true; aiError = null
         try {
             val labels = withContext(Dispatchers.IO) { ImageIndex.load(ctx) }
+            val pool = if (source != null) cloudFiles().map { it.item } else files
             val viaGemini = if (useGemini) withContext(Dispatchers.IO) { runCatching { Gemini.parseQuery(ctx, text, System.currentTimeMillis()) } } else null
             if (viaGemini?.isSuccess == true) {
                 val q: AiQuery = viaGemini.getOrThrow()
-                aiResult = AiSearch.apply(files, q, labels).sortedByDescending { it.date }
+                aiResult = AiSearch.apply(pool, q, labels).sortedByDescending { it.date }
                 aiExplain = "Gemini: " + q.explain
             } else {
                 // Gemini busy or unreachable: answer on the device instead of failing
                 viaGemini?.exceptionOrNull()?.let { aiError = "تعذّر Gemini الآن، فبحثتُ على الجهاز. (${it.message?.lineSequence()?.firstOrNull() ?: ""})" }
-                val (r, ex) = AiSearch.offline(files, text, labels)
+                val (r, ex) = AiSearch.offline(pool, text, labels)
                 aiResult = r.sortedByDescending { it.date }
                 aiExplain = "على الجهاز: $ex"
             }
@@ -323,6 +325,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- cloud (Dropbox / Google Drive) ----------
     var cloudSrc by mutableStateOf(Src.DROPBOX)
+    /** null = the phone; otherwise the cloud shown in the Files tab. */
+    var source by mutableStateOf<Src?>(null)
     var cloud by mutableStateOf<Map<Src, List<CloudFile>>>(emptyMap()); private set
     var cloudLoading by mutableStateOf<Int?>(null); private set
     var cloudSel by mutableStateOf<Set<Long>>(emptySet())

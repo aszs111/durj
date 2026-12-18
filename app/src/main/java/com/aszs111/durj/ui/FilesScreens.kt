@@ -79,10 +79,10 @@ fun FilesScreen(vm: MainViewModel) {
     var useGemini by remember { mutableStateOf(com.aszs111.durj.ai.AiPrefs.key(ctx).isNotBlank()) }
     var aiText by remember { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
-    var source by remember { mutableStateOf<com.aszs111.durj.cloud.Src?>(null) }
+    val source = vm.source
     var peek by remember { mutableStateOf<Long?>(null) }
     PeekHost(vm, peek) { peek = null }
-    LaunchedEffect(vm.goTo) { vm.goTo?.let { source = it.src; aiMode = false; vm.goTo = null } }
+    LaunchedEffect(vm.goTo) { vm.goTo?.let { aiMode = false; vm.goTo = null } }
     LaunchedEffect(list, vm.highlight) {
         val h = vm.highlight ?: return@LaunchedEffect
         val i = list.indexOfFirst { it.path == h || it.name == h }
@@ -91,9 +91,9 @@ fun FilesScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(source == null, { source = null }, label = { Text("الجوال") })
+            FilterChip(source == null, { vm.source = null; vm.query = ""; vm.clearAi() }, label = { Text("الجوال") })
             com.aszs111.durj.cloud.Src.entries.forEach { s ->
-                FilterChip(source == s, { source = s; vm.cloudSrc = s; vm.cat = "الكل" }, label = { Text(s.label) })
+                FilterChip(source == s, { vm.source = s; vm.cloudSrc = s; vm.cat = "الكل"; vm.query = ""; vm.clearAi(); vm.cloudFolder = null }, label = { Text(s.label) })
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

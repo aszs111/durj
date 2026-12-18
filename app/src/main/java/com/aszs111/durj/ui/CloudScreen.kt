@@ -72,8 +72,12 @@ fun CloudPane(vm: MainViewModel) {
 
     val state = rememberLazyListState()
     val dups = vm.cloudDups
-    val rows: List<Pair<Int, CloudFile?>> = if (dups != null) dups.flatMapIndexed { gi, g -> listOf(gi to null) + g.map { gi to it } }
-        else vm.cloudVisible().map { -1 to it }
+    val ai = vm.aiResult
+    val rows: List<Pair<Int, CloudFile?>> = when {
+        dups != null -> dups.flatMapIndexed { gi, g -> listOf(gi to null) + g.map { gi to it } }
+        ai != null -> { val m = vm.cloudFiles().associateBy { it.item.id }; ai.mapNotNull { m[it.id] }.map { -1 to it } }
+        else -> vm.cloudVisible().map { -1 to it }
+    }
     var confirmDel by remember { mutableStateOf(false) }
     // a Drive target arrives as "id:<fileId>": find its folder once the list is loaded
     LaunchedEffect(vm.cloud, vm.highlight) {
@@ -120,6 +124,10 @@ fun CloudPane(vm: MainViewModel) {
             }
         }
         if (dups != null && dups.isEmpty()) Text("لا توجد ملفات مكررة في ${s.label} 👌", Modifier.padding(20.dp))
+        if (dups == null && rows.isEmpty() && vm.cloudLoading == null && vm.cloudFiles().isNotEmpty()) Column(Modifier.padding(16.dp)) {
+            Text(if (vm.query.isNotBlank()) "لا يوجد في ${s.label} ملف في اسمه «${vm.query}»." else "لا توجد نتائج لهذا البحث أو التصفية.")
+            OutlinedButton({ vm.query = ""; vm.clearAi(); vm.cat = "الكل"; vm.cloudFolder = null }, Modifier.padding(top = 8.dp)) { Text("مسح البحث وعرض كل الملفات") }
+        }
         androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.cloudSel, { i -> rows.getOrNull(i)?.second?.item?.id }) { vm.cloudSel = it }, state = state) {
             items(rows.size, key = { i -> rows[i].second?.item?.id?.let { "c$it" } ?: "h${rows[i].first}" }) { i ->
