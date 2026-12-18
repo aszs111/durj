@@ -11,6 +11,8 @@ import com.aszs111.durj.ai.AiQuery
 import com.aszs111.durj.cloud.Cloud
 import com.aszs111.durj.cloud.CloudFile
 import com.aszs111.durj.cloud.Src
+import com.aszs111.durj.recover.Lost
+import com.aszs111.durj.recover.Recover
 import com.aszs111.durj.ai.AiSearch
 import com.aszs111.durj.ai.Gemini
 import com.aszs111.durj.ai.ImageIndex
@@ -365,6 +367,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiResult = l.sortedByDescending { it.size }
         aiExplain = "ملفات على الجوال لها نسخة في ${cloudSrc.label} (بالاسم والحجم): ${l.size} — ${com.aszs111.durj.data.Fmt.size(l.sumOf { it.size })}"
     }
+
+    // ---------- recover deleted files ----------
+    var lost by mutableStateOf<Map<String, List<Lost>>>(emptyMap()); private set
+    var lostBusy by mutableStateOf<String?>(null); private set
+
+    fun loadLost(kind: String) = viewModelScope.launch {
+        lostBusy = "جارٍ البحث…"
+        try {
+            val l = withContext(Dispatchers.IO) {
+                when (kind) {
+                    "system" -> Recover.systemTrash(ctx)
+                    "hidden" -> Recover.hidden(files)
+                    "dropbox" -> Recover.dropboxDeleted(ctx) { lostBusy = "جارٍ البحث في Dropbox… $it" }
+                    else -> Recover.driveTrash(ctx)
+                }
+            }
+            lost = lost + (kind to l)
+        } catch (e: Exception) { message = "تعذر البحث: ${e.message}" }
+        lostBusy = null
+    }
+
+    fun restoreLost(kind: String, items: List<Lost>) = viewModelScope.launch {
+        lostBusy = "جارٍ الاسترجاع…"
+        val n = withContext(Dispatchers.IO) {
+            when (kind) {
+                "hidden" -> Recover.restoreHidden(ctx, items)
+                "dropbox" -> Recover.restoreDropbox(ctx, items)
+                else -> Recover.restoreDrive(ctx, items)
+            }
+        }
+        lostBusy = null
+        message = when (kind) {
+            "hidden" -> "نُسخ $n ملف إلى التنزيلات/مسترجع"
+            "dropbox" -> "استُرجع $n ملف إلى مكانه في Dropbox"
+            else -> "استُرجع $n ملف إلى مكانه في Google Drive"
+        }
+        if (kind != "hidden") { loadLost(kind); cloud = emptyMap() } else scan()
+    }
+
+    fun afterSystemRestore() { loadLost("system"); scan(); message = "استُرجعت الملفات إلى أماكنها" }
 
     override fun onCleared() { server?.stop(); super.onCleared() }
 }

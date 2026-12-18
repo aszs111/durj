@@ -102,13 +102,13 @@ fun ToolsScreen(vm: MainViewModel, start: String? = null) {
         "health" -> Sub("صحة الجوال", { page = null }) { HealthPage(vm) }
         "security" -> Sub("الأمان وكشف التجسس", { page = null }) { SecurityPage(vm) }
         "code" -> Sub("فحص الأكواد والتطبيقات", { page = null }) { CodePage(vm) }
-        "trash" -> Sub("سلة المحذوفات", { page = null }) { TrashPage(vm) }
+        "trash" -> Sub("استرجاع المحذوفات", { page = null }) { RecoverPage(vm) }
         "settings" -> Sub("الإعدادات", { page = null }) { SettingsPage(vm) }
         else -> LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { ToolCard(Icons.Default.HealthAndSafety, "صحة الجوال", "الملفات غير اللازمة، الذاكرة المؤقتة، وإجراءات لتسريع الجوال") { page = "health" } }
             item { ToolCard(Icons.Default.Security, "الأمان وكشف التجسس", "تطبيقات مشبوهة، صلاحيات خطرة، وثغرات في الإعدادات") { page = "security" } }
             item { ToolCard(Icons.Default.BugReport, "فحص الأكواد والتطبيقات", "ابحث عن الأخطاء والثغرات في كود مشاريعك وملفات APK") { page = "code" } }
-            item { ToolCard(Icons.Default.DeleteSweep, "سلة المحذوفات", "استعادة الملفات المحذوفة أو حذفها نهائيًا") { page = "trash" } }
+            item { ToolCard(Icons.Default.DeleteSweep, "استرجاع المحذوفات", "سلة دُرج، سلة النظام، سلال المعرض المخفية، Dropbox وGoogle Drive") { page = "trash" } }
             item { ToolCard(Icons.Default.Settings, "الإعدادات", "نوافذ الملفات الجديدة، مفتاح Gemini، التنبيهات") { page = "settings" } }
         }
     }
@@ -275,7 +275,7 @@ private fun CodePage(vm: MainViewModel) {
 }
 
 @Composable
-private fun TrashPage(vm: MainViewModel) {
+internal fun TrashPage(vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.loadTrash() }
     var sel by remember { mutableStateOf(setOf<String>()) }
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
