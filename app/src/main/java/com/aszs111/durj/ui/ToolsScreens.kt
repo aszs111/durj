@@ -353,6 +353,33 @@ private fun SettingsPage(vm: MainViewModel) {
             }
             testMsg?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✔")) Green else Warn) } }
 
+            SectionTitle("التحديث")
+            val uScope = androidx.compose.runtime.rememberCoroutineScope()
+            var uMsg by remember { mutableStateOf<String?>(null) }
+            var uBusy by remember { mutableStateOf(false) }
+            Text("النسخة المثبتة: " + runCatching { com.aszs111.durj.update.Updater.localVersion(ctx) }.getOrDefault(0L), style = MaterialTheme.typography.bodySmall)
+            Button({
+                uBusy = true; uMsg = "جارٍ التحقق…"
+                uScope.launch {
+                    try {
+                        val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.aszs111.durj.update.Updater.check(ctx) }
+                        if (info.remote <= info.local) { uMsg = "عندك أحدث نسخة ✔ (${info.name})"; uBusy = false; return@launch }
+                        if (!ctx.packageManager.canRequestPackageInstalls()) {
+                            uMsg = "اسمح لدُرج بتثبيت التطبيقات في الصفحة التي ستفتح، ثم ارجع واضغط الزر مرة أخرى."
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            uBusy = false; return@launch
+                        }
+                        val apk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.aszs111.durj.update.Updater.download(ctx) { p -> uMsg = "تنزيل ${info.name}… $p٪" }
+                        }
+                        uMsg = "جارٍ التثبيت… وافق إن طلب منك أندرويد."
+                        com.aszs111.durj.update.Updater.install(ctx, apk) { err -> uMsg = err?.let { "✖ $it" } ?: "✔ تم التحديث" }
+                    } catch (e: Exception) { uMsg = "✖ ${e.message}" }
+                    uBusy = false
+                }
+            }, enabled = !uBusy, modifier = Modifier.padding(vertical = 6.dp)) { Text("تحقق من التحديث") }
+            uMsg?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✖")) Warn else MaterialTheme.colorScheme.onSurface) } }
+
             SectionTitle("التنبيهات")
             Text("فحص يومي لامتلاء الذاكرة والملفات غير اللازمة والتحديث الأمني، وتذكير أسبوعي بالذكريات حسب الشروط في قسم «الصور».",
                 style = MaterialTheme.typography.bodySmall)

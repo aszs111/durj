@@ -39,7 +39,20 @@ object Share {
         share(ctx, files)
     }
 
+    /** APKs go straight to the system installer; Durj must be allowed to install apps first. */
+    fun installApk(ctx: Context, f: File) {
+        if (!ctx.packageManager.canRequestPackageInstalls()) {
+            android.widget.Toast.makeText(ctx, "اسمح لدُرج بتثبيت التطبيقات، ثم ارجع واضغط مرة أخرى", android.widget.Toast.LENGTH_LONG).show()
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri(ctx, f), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(i) } catch (_: Exception) {}
+    }
+
     fun open(ctx: Context, f: File) {
+        if (f.name.endsWith(".apk", true)) { installApk(ctx, f); return }
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri(ctx, f), Storage.mime(f))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try { ctx.startActivity(Intent.createChooser(i, "فتح بـ").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}

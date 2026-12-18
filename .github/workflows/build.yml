@@ -53,4 +53,6 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/*.apk durj.apk
           gh release delete latest -y --cleanup-tag || true
-          gh release create latest durj.apk --title "دُرج — آخر نسخة" --notes "نزّل durj.apk وثبّته على الجوال."
+          VC=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          gh release create latest durj.apk --title "دُرج $VN" --notes "نزّل durj.apk وثبّته على الجوال. vc=$VC vn=$VN"
