@@ -30,8 +30,8 @@ object ImageIndex {
     private fun file(ctx: Context) = File(ctx.filesDir, "labels.json")
 
     fun load(ctx: Context): MutableMap<String, String> {
-        val c = cache
-        if (c != null) return c
+        val cached = cache
+        if (cached != null) return cached
         val m = mutableMapOf<String, String>()
         try { val o = JSONObject(file(ctx).readText()); o.keys().forEach { m[it] = o.getString(it) } } catch (_: Exception) {}
         cache = m; return m

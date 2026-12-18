@@ -41,8 +41,8 @@ object Gallery {
     val VIDEO = setOf("mp4", "mkv", "mov", "3gp", "m4v", "webm")
 
     fun load(c: Context): MutableMap<String, MediaInfo> {
-        val c = idx
-        if (c != null) return c
+        val cached = idx
+        if (cached != null) return cached
         val m = mutableMapOf<String, MediaInfo>()
         try {
             val o = JSONObject(file(c).readText())
