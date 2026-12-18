@@ -1,0 +1,262 @@
+package com.aszs111.durj
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.aszs111.durj.ai.AiQuery
+import com.aszs111.durj.ai.AiSearch
+import com.aszs111.durj.ai.Gemini
+import com.aszs111.durj.ai.ImageIndex
+import com.aszs111.durj.data.DupMode
+import com.aszs111.durj.data.Dups
+import com.aszs111.durj.data.FileItem
+import com.aszs111.durj.data.Storage
+import com.aszs111.durj.data.Trash
+import com.aszs111.durj.health.AppCache
+import com.aszs111.durj.health.Advice
+import com.aszs111.durj.health.Health
+import com.aszs111.durj.health.JunkGroup
+import com.aszs111.durj.media.Gallery
+import com.aszs111.durj.security.ApkScan
+import com.aszs111.durj.security.AppRisk
+import com.aszs111.durj.security.CodeScan
+import com.aszs111.durj.security.DeviceScan
+import com.aszs111.durj.security.Finding
+import com.aszs111.durj.transfer.Net
+import com.aszs111.durj.transfer.WifiServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.random.Random
+
+enum class SortBy(val label: String) { NAME("الاسم"), SIZE("الحجم"), TYPE("النوع"), DATE("التاريخ") }
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx get() = getApplication<Application>()
+
+    var files by mutableStateOf<List<FileItem>>(emptyList()); private set
+    var scanning by mutableStateOf(false); private set
+    var scanCount by mutableStateOf(0); private set
+    var message by mutableStateOf<String?>(null)
+
+    // files view
+    var selected by mutableStateOf<Set<Long>>(emptySet())
+    var sortBy by mutableStateOf(SortBy.DATE)
+    var desc by mutableStateOf(true)
+    var cat by mutableStateOf("الكل")
+    var query by mutableStateOf("")
+    var aiResult by mutableStateOf<List<FileItem>?>(null); private set
+    var aiExplain by mutableStateOf(""); private set
+    var aiBusy by mutableStateOf(false); private set
+
+    val byId: Map<Long, FileItem> get() = _byId
+    private var _byId: Map<Long, FileItem> = emptyMap()
+
+    fun visible(): List<FileItem> {
+        val ai = aiResult
+        if (ai != null) return ai
+        val q = query.trim().lowercase()
+        val base = files.filter { (cat == "الكل" || it.cat == cat) && (q.isEmpty() || it.name.lowercase().contains(q)) }
+        val c: Comparator<FileItem> = when (sortBy) {
+            SortBy.NAME -> compareBy { it.name.lowercase() }
+            SortBy.SIZE -> compareBy { it.size }
+            SortBy.TYPE -> compareBy<FileItem> { it.ext }.thenBy { it.name.lowercase() }
+            SortBy.DATE -> compareBy { it.date }
+        }
+        return if (desc) base.sortedWith(c.reversed()) else base.sortedWith(c)
+    }
+
+    fun scan() {
+        if (scanning) return
+        scanning = true
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { Storage.scan(ctx) { n -> scanCount = n } }
+            files = list; _byId = list.associateBy { it.id }
+            selected = emptySet(); groups = null; scanning = false
+        }
+    }
+
+    fun selectedFiles() = selected.mapNotNull { _byId[it] }
+
+    private fun afterChange(msg: String) {
+        message = msg; selected = emptySet(); scan()
+    }
+
+    fun trashSelected() = viewModelScope.launch {
+        val n = withContext(Dispatchers.IO) { Trash.put(ctx, selectedFiles().map { it.file }) }
+        afterChange("نُقل $n ملف إلى سلة المحذوفات")
+    }
+
+    fun deleteSelectedForever() = viewModelScope.launch {
+        val fs = selectedFiles()
+        val n = withContext(Dispatchers.IO) { fs.count { it.file.delete() }.also { Storage.rescan(ctx, fs.map { f -> f.path }) } }
+        afterChange("حُذف $n ملف نهائيًا")
+    }
+
+    fun moveSelected(dir: String, copy: Boolean) = viewModelScope.launch {
+        val fs = selectedFiles()
+        val n = withContext(Dispatchers.IO) {
+            val d = File(dir).apply { mkdirs() }
+            fs.count { f ->
+                val t = Storage.uniqueTarget(d, f.name)
+                if (copy) try { f.file.copyTo(t); true } catch (e: Exception) { false } else Storage.move(f.file, t)
+            }.also { Storage.rescan(ctx, fs.map { it.path } + dir) }
+        }
+        afterChange(if (copy) "نُسخ $n ملف" else "نُقل $n ملف")
+    }
+
+    fun rename(f: FileItem, newName: String) = viewModelScope.launch {
+        val ok = withContext(Dispatchers.IO) { val t = File(f.file.parentFile, newName.trim()); !t.exists() && f.file.renameTo(t) }
+        afterChange(if (ok) "تمت إعادة التسمية" else "تعذرت إعادة التسمية (الاسم مستعمل؟)")
+    }
+
+    // ---------- AI search ----------
+    var labelProgress by mutableStateOf<Pair<Int, Int>?>(null); private set
+    fun labelCount() = ImageIndex.indexed(ctx)
+
+    fun buildLabels() = viewModelScope.launch {
+        labelProgress = 0 to 1
+        withContext(Dispatchers.IO) { ImageIndex.build(ctx, files) { a, b -> labelProgress = a to b } }
+        labelProgress = null; message = "اكتملت فهرسة الصور (${ImageIndex.indexed(ctx)})"
+    }
+
+    fun aiSearch(text: String, useGemini: Boolean) = viewModelScope.launch {
+        if (text.isBlank()) { aiResult = null; aiExplain = ""; return@launch }
+        aiBusy = true
+        try {
+            val labels = withContext(Dispatchers.IO) { ImageIndex.load(ctx) }
+            if (useGemini) {
+                val q: AiQuery = withContext(Dispatchers.IO) { Gemini.parseQuery(ctx, text, System.currentTimeMillis()) }
+                aiResult = AiSearch.apply(files, q, labels).sortedByDescending { it.date }
+                aiExplain = q.explain
+            } else {
+                aiResult = AiSearch.offline(files, text, labels).sortedByDescending { it.date }
+                aiExplain = "بحث على الجهاز في الأسماء ومحتوى الصور"
+            }
+        } catch (e: Exception) { message = e.message } finally { aiBusy = false }
+    }
+    fun clearAi() { aiResult = null; aiExplain = "" }
+
+    // ---------- duplicates ----------
+    var dupMode by mutableStateOf(DupMode.HASH)
+    var threshold by mutableStateOf(6)
+    var groups by mutableStateOf<List<List<FileItem>>?>(null); private set
+    var dupProgress by mutableStateOf<Float?>(null); private set
+    private val dCache = HashMap<String, Long>()
+
+    fun findDups() = viewModelScope.launch {
+        dupProgress = 0f
+        groups = withContext(Dispatchers.IO) {
+            when (dupMode) {
+                DupMode.NAME -> Dups.byName(files)
+                DupMode.HASH -> Dups.byContent(files) { dupProgress = it }
+                DupMode.IMAGE -> Dups.similarImages(files, threshold, dCache) { dupProgress = it }
+            }.sortedByDescending { g -> g.drop(1).sumOf { it.size } }
+        }
+        dupProgress = null
+    }
+
+    fun autoSelect(keep: String) {
+        val g = groups ?: return
+        val key: (FileItem) -> Long = when (keep) {
+            "old" -> { f -> f.date }; "new" -> { f -> -f.date }
+            "short" -> { f -> f.path.length.toLong() }; else -> { f -> -f.size }
+        }
+        selected = g.flatMap { grp -> val k = grp.minBy(key); grp.filter { it !== k }.map { it.id } }.toSet()
+    }
+
+    fun dupWaste() = groups?.sumOf { g -> g.drop(1).sumOf { it.size } } ?: 0L
+
+    // ---------- health ----------
+    var junk by mutableStateOf<List<JunkGroup>>(emptyList()); private set
+    var advice by mutableStateOf<List<Advice>>(emptyList()); private set
+    var caches by mutableStateOf<List<AppCache>>(emptyList()); private set
+    var healthBusy by mutableStateOf(false); private set
+
+    fun checkHealth() = viewModelScope.launch {
+        healthBusy = true
+        withContext(Dispatchers.IO) {
+            junk = Health.junk(files, ctx)
+            advice = Health.advice(ctx, junk.sumOf { it.size }, dupWaste())
+            caches = Health.appCaches(ctx)
+        }
+        healthBusy = false
+    }
+
+    fun cleanJunk(groupsToClean: List<JunkGroup>) = viewModelScope.launch {
+        val n = withContext(Dispatchers.IO) {
+            var c = 0
+            groupsToClean.forEach { g -> g.files.forEach { if (it.isDirectory) { if (it.delete()) c++ } else if (it.delete()) c++ } }
+            ctx.cacheDir.deleteRecursively(); c
+        }
+        message = "نُظف $n عنصر"; scan(); checkHealth()
+    }
+
+    // ---------- security ----------
+    var risks by mutableStateOf<List<AppRisk>?>(null); private set
+    var sysFindings by mutableStateOf<List<Finding>>(emptyList()); private set
+    var secProgress by mutableStateOf<Float?>(null); private set
+    var codeFindings by mutableStateOf<List<Finding>?>(null); private set
+    var codeCount by mutableStateOf(0); private set
+    var apkFindings by mutableStateOf<List<Finding>?>(null); private set
+
+    fun scanDevice() = viewModelScope.launch {
+        secProgress = 0f
+        withContext(Dispatchers.IO) {
+            sysFindings = DeviceScan.system(ctx)
+            risks = DeviceScan.apps(ctx) { secProgress = it }
+        }
+        secProgress = null
+    }
+
+    fun scanCode(tree: Uri) = viewModelScope.launch {
+        secProgress = null; codeFindings = null; codeCount = 0
+        val (n, f) = withContext(Dispatchers.IO) { CodeScan.scanTree(ctx, tree) { codeCount = it } }
+        codeCount = n; codeFindings = f
+    }
+
+    fun scanApk(path: String) = viewModelScope.launch { apkFindings = withContext(Dispatchers.IO) { ApkScan.file(ctx, path) } }
+    fun scanInstalled(pkg: String) = viewModelScope.launch { apkFindings = withContext(Dispatchers.IO) { ApkScan.installed(ctx, pkg) } }
+    fun clearApk() { apkFindings = null }
+
+    // ---------- trash ----------
+    var trash by mutableStateOf<List<Trash.Entry>>(emptyList()); private set
+    fun loadTrash() = viewModelScope.launch { trash = withContext(Dispatchers.IO) { Trash.list(ctx) } }
+    fun restore(e: List<Trash.Entry>) = viewModelScope.launch { val n = withContext(Dispatchers.IO) { Trash.restore(ctx, e) }; message = "استُعيد $n ملف"; loadTrash(); scan() }
+    fun purge(e: List<Trash.Entry>) = viewModelScope.launch { val n = withContext(Dispatchers.IO) { Trash.purge(ctx, e) }; message = "حُذف $n ملف نهائيًا"; loadTrash() }
+
+    // ---------- Wi-Fi server ----------
+    private var server: WifiServer? = null
+    var serverOn by mutableStateOf(false); private set
+    var serverCode by mutableStateOf(""); private set
+    var urls by mutableStateOf<List<String>>(emptyList()); private set
+
+    fun toggleServer() {
+        if (server != null) { server?.stop(); server = null; serverOn = false; return }
+        val code = (1000 + Random.nextInt(9000)).toString()
+        val s = WifiServer(ctx, 8080, code)
+        try { s.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, false) } catch (e: Exception) { message = "تعذر تشغيل الخادم: ${e.message}"; return }
+        server = s; serverCode = code; serverOn = true
+        urls = Net.addresses().map { "http://$it:8080" }
+    }
+
+    // ---------- gallery ----------
+    var galleryProgress by mutableStateOf<Pair<Int, Int>?>(null); private set
+    var galleryVersion by mutableStateOf(0); private set
+    fun buildGallery() = viewModelScope.launch {
+        galleryProgress = 0 to 1
+        withContext(Dispatchers.IO) { Gallery.build(ctx, files) { a, b -> galleryProgress = a to b } }
+        galleryProgress = null; galleryVersion++
+    }
+    fun tagSelected(name: String) = viewModelScope.launch {
+        withContext(Dispatchers.IO) { Gallery.tag(ctx, selectedFiles().map { it.path }, name.trim(), true) }
+        message = "وُسمت ${selected.size} صورة باسم «${name.trim()}»"; selected = emptySet(); galleryVersion++
+    }
+
+    override fun onCleared() { server?.stop(); super.onCleared() }
+}
