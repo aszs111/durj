@@ -138,9 +138,11 @@ object Dropbox {
                 "&code_challenge=$challenge&code_challenge_method=S256&redirect_uri=" + URLEncoder.encode(REDIRECT, "UTF-8")
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             val code = withTimeout(300_000) { got.await() }
-            val res = JSONObject(Http.call("POST", "https://api.dropboxapi.com/oauth2/token",
+            // let the browser receive the "connected" page before the server stops
+            kotlinx.coroutines.delay(1500)
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { JSONObject(Http.call("POST", "https://api.dropboxapi.com/oauth2/token",
                 mapOf("Content-Type" to "application/x-www-form-urlencoded"),
-                Http.form("code" to code, "grant_type" to "authorization_code", "client_id" to key, "code_verifier" to verifier, "redirect_uri" to REDIRECT)))
+                Http.form("code" to code, "grant_type" to "authorization_code", "client_id" to key, "code_verifier" to verifier, "redirect_uri" to REDIRECT))) }
             CloudPrefs.put(activity, "dbx_refresh", res.getString("refresh_token"))
             CloudPrefs.put(activity, "dbx_access", res.getString("access_token"))
             CloudPrefs.putLong(activity, "dbx_exp", System.currentTimeMillis() + res.optLong("expires_in", 14400) * 1000 - 60_000)
