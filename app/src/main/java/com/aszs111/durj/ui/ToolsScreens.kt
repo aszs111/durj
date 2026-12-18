@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aszs111.durj.MainViewModel
+import kotlinx.coroutines.launch
 import com.aszs111.durj.ai.AiPrefs
 import com.aszs111.durj.data.Fmt
 import com.aszs111.durj.health.Health
@@ -336,8 +337,21 @@ private fun SettingsPage(vm: MainViewModel) {
             Text("ضع مفتاح Gemini API من aistudio.google.com/apikey. يُحفظ على جهازك فقط ويُستعمل لفهم طلبات البحث ووصف الصور واستخراج النص منها.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(key, { key = it }, label = { Text("مفتاح API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(model, { model = it }, label = { Text("النموذج") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button({ AiPrefs.save(ctx, key, model); vm.message = "حُفظت الإعدادات" }, Modifier.padding(vertical = 8.dp)) { Text("حفظ") }
+            OutlinedTextField(model, { model = it }, label = { Text("النموذج (اكتب auto ليختار دُرج تلقائيًا)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var testMsg by remember { mutableStateOf<String?>(null) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                Button({ AiPrefs.save(ctx, key, model.ifBlank { "auto" }); vm.message = "حُفظت الإعدادات" }) { Text("حفظ") }
+                OutlinedButton({
+                    AiPrefs.save(ctx, key, model.ifBlank { "auto" }); testMsg = "جارٍ الاختبار…"
+                    scope.launch {
+                        testMsg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { "✔ المفتاح يعمل — النموذج: " + com.aszs111.durj.ai.Gemini.test(ctx) }.getOrElse { "✖ " + (it.message ?: "خطأ") }
+                        }
+                    }
+                }) { Text("اختبار المفتاح") }
+            }
+            testMsg?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✔")) Green else Warn) } }
 
             SectionTitle("التنبيهات")
             Text("فحص يومي لامتلاء الذاكرة والملفات غير اللازمة والتحديث الأمني، وتذكير أسبوعي بالذكريات حسب الشروط في قسم «الصور».",

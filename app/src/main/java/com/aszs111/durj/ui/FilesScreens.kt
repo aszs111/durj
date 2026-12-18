@@ -137,6 +137,7 @@ fun FilesScreen(vm: MainViewModel) {
                 Text("صور مفهرسة: ${vm.labelCount()}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton({ vm.buildLabels() }) { Text("فهرسة الصور الجديدة") }
             }
+            vm.aiError?.let { Text("⚠ $it", color = Warn, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp)) }
             if (vm.aiExplain.isNotBlank()) Text("${vm.aiExplain} — ${list.size} نتيجة", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
         } else {

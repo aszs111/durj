@@ -76,6 +76,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var aiResult by mutableStateOf<List<FileItem>?>(null); private set
     var aiExplain by mutableStateOf(""); private set
     var aiBusy by mutableStateOf(false); private set
+    var aiError by mutableStateOf<String?>(null); private set
 
     val byId: Map<Long, FileItem> get() = _byId
     private var _byId: Map<Long, FileItem> = emptyMap()
@@ -151,7 +152,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun aiSearch(text: String, useGemini: Boolean) = viewModelScope.launch {
         if (text.isBlank()) { aiResult = null; aiExplain = ""; return@launch }
-        aiBusy = true
+        aiBusy = true; aiError = null
         try {
             val labels = withContext(Dispatchers.IO) { ImageIndex.load(ctx) }
             if (useGemini) {
@@ -162,7 +163,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 aiResult = AiSearch.offline(files, text, labels).sortedByDescending { it.date }
                 aiExplain = "بحث على الجهاز في الأسماء ومحتوى الصور"
             }
-        } catch (e: Exception) { message = e.message } finally { aiBusy = false }
+            if (aiResult?.isEmpty() == true) aiExplain = aiExplain + " — لا توجد نتائج"
+        } catch (e: Exception) { aiError = e.message ?: "خطأ غير معروف" } finally { aiBusy = false }
     }
     fun clearAi() { aiResult = null; aiExplain = "" }
 

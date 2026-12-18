@@ -20,7 +20,10 @@ import java.util.concurrent.TimeUnit
 object AiPrefs {
     private fun p(ctx: Context) = ctx.getSharedPreferences("ai", Context.MODE_PRIVATE)
     fun key(ctx: Context) = p(ctx).getString("key", "") ?: ""
-    fun model(ctx: Context) = p(ctx).getString("model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
+    /** "auto" = pick the newest Flash model this key can use. */
+    fun model(ctx: Context) = (p(ctx).getString("model", "auto") ?: "auto").let { if (it.isBlank() || it == "gemini-2.5-flash") "auto" else it }
+    fun picked(ctx: Context) = p(ctx).getString("picked", "") ?: ""
+    fun setPicked(ctx: Context, m: String) = p(ctx).edit().putString("picked", m).apply()
     fun save(ctx: Context, key: String, model: String) = p(ctx).edit().putString("key", key.trim()).putString("model", model.trim()).apply()
 }
 
@@ -92,21 +95,85 @@ data class AiQuery(
 )
 
 object Gemini {
-    fun call(ctx: Context, parts: JSONArray, json: Boolean): String {
-        val key = AiPrefs.key(ctx)
-        require(key.isNotBlank()) { "أدخل مفتاح Gemini في الإعدادات أولًا" }
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${AiPrefs.model(ctx)}:generateContent")
-        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-        if (json) body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
-        val c = url.openConnection() as HttpURLConnection
+    private fun get(ctx: Context, url: String): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 20000; c.readTimeout = 30000
+        c.setRequestProperty("x-goog-api-key", AiPrefs.key(ctx))
+        val code = c.responseCode
+        return code to ((if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: "")
+    }
+
+    /** Lists the models this key may use and returns generateContent-capable Flash models, newest first. */
+    fun availableModels(ctx: Context): List<String> {
+        val (code, txt) = get(ctx, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000")
+        if (code !in 200..299) throw RuntimeException(explain(code, txt))
+        val a = JSONObject(txt).optJSONArray("models") ?: JSONArray()
+        val names = (0 until a.length()).map { a.getJSONObject(it) }.filter { m ->
+            val methods = m.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
+            methods.contains("generateContent")
+        }.map { it.getString("name").removePrefix("models/") }
+        val bad = listOf("tts", "image", "live", "embedding", "audio", "robotics", "computer", "thinking-exp", "learnlm", "gemma")
+        fun ver(n: String) = Regex("gemini-(\\d+(?:\\.\\d+)?)").find(n)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+        return names.filter { n -> n.startsWith("gemini-") && n.contains("flash") && bad.none { n.contains(it) } }
+            .sortedWith(compareByDescending<String> { ver(it) }.thenBy { if (it.contains("lite")) 1 else 0 }.thenBy { if (it.contains("preview") || it.contains("exp")) 1 else 0 }.thenBy { it.length })
+    }
+
+    /** Turns Google's error into a clear Arabic message. */
+    fun explain(code: Int, txt: String): String {
+        val msg = try { JSONObject(txt).getJSONObject("error").optString("message") } catch (e: Exception) { txt.take(200) }
+        val ar = when {
+            code == 400 && msg.contains("API key", true) -> "المفتاح غير صحيح. انسخه من جديد كاملًا."
+            code == 401 -> "رفضت Google المفتاح (401). تأكد أنك نسخته كاملًا، وأن Generative Language API مفعّلة في المشروع."
+            code == 403 && msg.contains("not been used", true) -> "واجهة Generative Language API غير مفعّلة في مشروع المفتاح. فعّلها ثم انتظر دقائق."
+            code == 403 -> "لا يملك المفتاح صلاحية هذا الطلب (403)."
+            code == 404 -> "النموذج غير متاح لهذا المفتاح (404)."
+            code == 429 && msg.contains("limit: 0", true) -> "هذا النموذج غير مسموح لمشروعك في المستوى المجاني."
+            code == 429 -> "تجاوزت حد الطلبات مؤقتًا. انتظر دقيقة."
+            else -> "خطأ من Gemini ($code)."
+        }
+        return "$ar\n$msg".trim()
+    }
+
+    private fun post(ctx: Context, model: String, body: JSONObject): Pair<Int, String> {
+        val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 20000; c.readTimeout = 90000
-        c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("x-goog-api-key", key)
+        c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("x-goog-api-key", AiPrefs.key(ctx))
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         val code = c.responseCode
-        val txt = (if (code in 200..299) c.inputStream else c.errorStream).bufferedReader().readText()
-        if (code !in 200..299) throw RuntimeException("خطأ من Gemini ($code): " + txt.take(300))
-        return JSONObject(txt).getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
-            .getJSONArray("parts").getJSONObject(0).getString("text")
+        return code to ((if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: "")
+    }
+
+    fun call(ctx: Context, parts: JSONArray, json: Boolean): String {
+        require(AiPrefs.key(ctx).isNotBlank()) { "أدخل مفتاح Gemini في: الأدوات ← الإعدادات" }
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+        if (json) body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+        val chosen = AiPrefs.model(ctx)
+        val candidates = if (chosen != "auto") listOf(chosen) else {
+            val picked = AiPrefs.picked(ctx)
+            (listOf(picked).filter { it.isNotBlank() } + runCatching { availableModels(ctx) }.getOrElse { throw it }).distinct().take(6)
+        }
+        if (candidates.isEmpty()) throw RuntimeException("لم أجد نموذج Gemini متاحًا لهذا المفتاح.")
+        var lastErr = ""
+        for (m in candidates) {
+            val (code, txt) = post(ctx, m, body)
+            if (code in 200..299) {
+                if (chosen == "auto") AiPrefs.setPicked(ctx, m)
+                val cand = JSONObject(txt).optJSONArray("candidates")?.optJSONObject(0)
+                val out = cand?.optJSONObject("content")?.optJSONArray("parts")?.let { p -> (0 until p.length()).joinToString("") { p.getJSONObject(it).optString("text") } }
+                return out?.takeIf { it.isNotBlank() } ?: throw RuntimeException("لم يُرجع Gemini نصًا (قد يكون المحتوى محجوبًا).")
+            }
+            lastErr = explain(code, txt)
+            // try the next model only when this one is unavailable to the key
+            if (!(code == 404 || code == 403 && txt.contains("model", true) || code == 429 && txt.contains("limit: 0") || code == 400 && txt.contains("model", true))) break
+            if (chosen == "auto" && m == AiPrefs.picked(ctx)) AiPrefs.setPicked(ctx, "")
+        }
+        throw RuntimeException(lastErr)
+    }
+
+    /** Small request to check the key; returns the model that answered. */
+    fun test(ctx: Context): String {
+        call(ctx, JSONArray().put(JSONObject().put("text", "أجب بكلمة واحدة: تم")), false)
+        return if (AiPrefs.model(ctx) == "auto") AiPrefs.picked(ctx) else AiPrefs.model(ctx)
     }
 
     fun parseQuery(ctx: Context, q: String, nowMs: Long): AiQuery {
