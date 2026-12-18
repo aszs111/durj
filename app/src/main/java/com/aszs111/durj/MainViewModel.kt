@@ -442,7 +442,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a cloud file: downloads it to the cache first. */
     fun openCloud(f: CloudFile) = viewModelScope.launch {
-        if (f.src == Src.DRIVE && f.item.size == 0L && f.link != null) {
+        if (f.src == Src.DRIVE && (f.isGoogleNative || f.item.size == 0L) && f.link != null) {
             ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(f.link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return@launch
         }

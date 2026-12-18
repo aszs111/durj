@@ -33,7 +33,10 @@ import java.util.concurrent.TimeUnit
 enum class Src(val label: String, val idBase: Long) { DROPBOX("Dropbox", 1_000_000_000_000L), DRIVE("Google Drive", 2_000_000_000_000L) }
 
 /** A cloud file shown with the same rows as local files; ref = Dropbox path_lower or Drive file id. */
-data class CloudFile(val item: FileItem, val src: Src, val ref: String, val hash: String?, val link: String?)
+data class CloudFile(val item: FileItem, val src: Src, val ref: String, val hash: String?, val link: String?, val mime: String? = null) {
+    /** Google Docs/Sheets/My Maps… have no file to download: they open in Google's own app. */
+    val isGoogleNative get() = mime?.startsWith("application/vnd.google-apps.") == true
+}
 
 object CloudPrefs {
     private fun p(c: Context) = c.getSharedPreferences("cloud", Context.MODE_PRIVATE)
@@ -275,8 +278,15 @@ object Drive {
             val f = p?.let { folders[it] } ?: return ""
             return if (depth > 30) f.name else pathOf(f.parent, depth + 1) + "/" + f.name
         }
+        val native = mapOf("document" to "DOC", "spreadsheet" to "SHEET", "presentation" to "SLIDES", "map" to "MAP", "form" to "FORM",
+            "drawing" to "DRAW", "shortcut" to "LINK", "site" to "SITE", "script" to "SCRIPT", "jam" to "JAM")
         return raws.filter { it.mime != FOLDER }.mapIndexed { n, r ->
-            CloudFile(mkItem(Src.DRIVE, n, r.name, pathOf(r.parent) + "/" + r.name, r.size, r.date), Src.DRIVE, r.id, r.md5, r.link)
+            var item = mkItem(Src.DRIVE, n, r.name, pathOf(r.parent) + "/" + r.name, r.size, r.date)
+            if (r.mime.startsWith("application/vnd.google-apps.")) {
+                val kind = r.mime.substringAfterLast('.')
+                item = item.copy(ext = (native[kind] ?: kind.uppercase()).lowercase(), cat = "مستندات")
+            }
+            CloudFile(item, Src.DRIVE, r.id, r.md5, r.link ?: "https://drive.google.com/open?id=${r.id}", r.mime)
         }
     }
 

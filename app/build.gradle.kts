@@ -11,8 +11,8 @@ android {
         applicationId = "com.aszs111.durj"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.7.1"
+        versionCode = 18
+        versionName = "1.7.2"
         // phones and tablets only: drops x86 emulator libraries and halves the APK size
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
