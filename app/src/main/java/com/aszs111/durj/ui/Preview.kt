@@ -136,6 +136,7 @@ private fun Viewer(f: File, item: FileItem, active: Boolean = true) {
 
 private object ImgExt { fun isImage(e: String) = e in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif") }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ImageView(f: File) {
     val bmp by produceState<Bitmap?>(null, f) {
