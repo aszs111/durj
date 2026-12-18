@@ -81,12 +81,12 @@ fun CloudPane(vm: MainViewModel) {
         else -> vm.cloudVisible().map { -1 to it }
     }
     val browsing = vm.cloudBrowse && dups == null && ai == null
-    val dirRows: List<String> = if (!browsing) emptyList() else {
+    val dirRows: List<String> = if (!browsing) emptyList() else if (vm.query.isNotBlank()) vm.cloudMatchFolders(vm.query) else {
         val t = vm.cloudTree()
         val d = t.dirs[(vm.cloudFolder ?: "").lowercase()] ?: emptyList()
         if (vm.sortBy == com.aszs111.durj.SortBy.SIZE) d.sortedByDescending { t.stats[it.lowercase()]?.second ?: 0L } else d
     }
-    if (browsing && vm.cloudFolder != null) androidx.activity.compose.BackHandler {
+    if (browsing && vm.cloudFolder != null && vm.query.isBlank()) androidx.activity.compose.BackHandler {
         vm.cloudFolder = vm.cloudFolder!!.substringBeforeLast('/', "").ifEmpty { null }
     }
     val total = dirRows.size + rows.size
@@ -106,33 +106,39 @@ fun CloudPane(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         val all = vm.cloudFiles()
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${all.size} ملف — ${Fmt.size(all.sumOf { it.item.size })}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            TextButton({ vm.loadCloud() }, enabled = vm.cloudLoading == null) { Text("تحديث") }
-            TextButton({ CloudPrefs.disconnect(ctx, s); vm.cloudChanged() }) { Text("فصل الحساب") }
+        var tools by remember { mutableStateOf(false) }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (dups == null && ai == null) {
+                FilterChip(vm.cloudBrowse, { vm.cloudBrowse = true; vm.cat = "الكل" }, label = { Text("📁 المجلدات") })
+                FilterChip(!vm.cloudBrowse, { vm.cloudBrowse = false; vm.cloudFolder = null }, label = { Text("كل الملفات") })
+            }
+            Text("${all.size} ملف — ${Fmt.size(all.sumOf { it.item.size })}", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.foundation.layout.Box {
+                TextButton({ tools = true }) { Text("أدوات ▾") }
+                androidx.compose.material3.DropdownMenu(tools, { tools = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("المكررات (بالمحتوى)") }, onClick = { tools = false; vm.findCloudDups(false) })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("المكررات بالاسم والحجم") }, onClick = { tools = false; vm.findCloudDups(true) })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("ما له نسخة على الجوال") }, onClick = { tools = false; vm.showBackedUp() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("تحديث القائمة") }, onClick = { tools = false; vm.loadCloud() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("فصل الحساب") }, onClick = { tools = false; CloudPrefs.disconnect(ctx, s); vm.cloudChanged() })
+                }
+            }
         }
         vm.cloudLoading?.let { Progress("جارٍ جلب قائمة ${s.label}… $it", null) }
-        if (dups == null && ai == null) Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(vm.cloudBrowse, { vm.cloudBrowse = true; vm.cat = "الكل" }, label = { Text("📁 المجلدات") })
-            FilterChip(!vm.cloudBrowse, { vm.cloudBrowse = false; vm.cloudFolder = null }, label = { Text("كل الملفات") })
-        }
-        if (browsing) CloudBreadcrumb(s.label, vm.cloudFolder) { vm.cloudFolder = it; vm.highlight = null }
+        if (browsing && vm.query.isNotBlank()) Text("نتائج «${vm.query}» في كل ${s.label}: ${dirRows.size} مجلد، ${rows.size} ملف",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+        else if (browsing) CloudBreadcrumb(s.label, vm.cloudFolder) { vm.cloudFolder = it; vm.highlight = null }
         else vm.cloudFolder?.let { dir -> FolderBar("${s.label}:${dir.ifEmpty { "/" }}",
             onUp = { vm.cloudFolder = dir.substringBeforeLast('/', "").ifEmpty { null } },
             onClose = { vm.cloudFolder = null; vm.highlight = null }) }
         vm.transfer?.let { Progress(it, null) }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (dups != null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (dups == null) {
-                OutlinedButton({ vm.findCloudDups(false) }) { Text("المكررات (بالمحتوى)") }
-                OutlinedButton({ vm.findCloudDups(true) }) { Text("بالاسم والحجم") }
-                OutlinedButton({ vm.showBackedUp() }) { Text("ما له نسخة على الجوال") }
-            } else {
-                Text("${dups.size} مجموعة — يمكن توفير ${Fmt.size(dups.sumOf { g -> g.drop(1).sumOf { it.item.size } })}")
-                OutlinedButton({ vm.cloudAutoSelect(true) }) { Text("أبقِ الأقدم") }
-                OutlinedButton({ vm.cloudAutoSelect(false) }) { Text("أبقِ أقصر مسار") }
-                TextButton({ vm.clearCloudDups() }) { Text("رجوع للقائمة") }
-            }
+            Text("${dups.size} مجموعة — يمكن توفير ${Fmt.size(dups.sumOf { g -> g.drop(1).sumOf { it.item.size } })}")
+            OutlinedButton({ vm.cloudAutoSelect(true) }) { Text("أبقِ الأقدم") }
+            OutlinedButton({ vm.cloudAutoSelect(false) }) { Text("أبقِ أقصر مسار") }
+            TextButton({ vm.clearCloudDups() }) { Text("رجوع للقائمة") }
         }
         if (dups == null && !browsing) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val counts = all.groupingBy { it.item.cat }.eachCount()
@@ -149,7 +155,9 @@ fun CloudPane(vm: MainViewModel) {
         LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.cloudSel, { i -> rows.getOrNull(i - dirRows.size)?.second?.item?.id }) { vm.cloudSel = it }, state = state) {
             items(dirRows.size, key = { i -> "d" + dirRows[i] }) { i ->
                 val d = dirRows[i]
-                FolderRow(d.substringAfterLast('/'), vm.cloudTree().stats[d.lowercase()]) { vm.cloudFolder = d; vm.highlight = null }
+                FolderRow(if (vm.query.isNotBlank()) d else d.substringAfterLast('/'), vm.cloudTree().stats[d.lowercase()]) {
+                    vm.query = ""; vm.cloudFolder = d; vm.highlight = null
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
             items(rows.size, key = { i -> rows[i].second?.item?.id?.let { "c$it" } ?: "h${rows[i].first}" }) { i ->
@@ -173,16 +181,13 @@ fun CloudPane(vm: MainViewModel) {
             val m = all.associateBy { it.item.id }
             val sel = vm.cloudSel.mapNotNull { m[it] }
             Surface(tonalElevation = 6.dp, shadowElevation = 8.dp) {
-                Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${sel.size} محدد — ${Fmt.size(sel.sumOf { it.item.size })}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
-                        IconButton({ vm.cloudSel = rows.mapNotNull { it.second?.item?.id }.toSet() }) { Icon(Icons.Default.SelectAll, "تحديد الكل") }
-                        IconButton({ vm.cloudSel = emptySet() }) { Icon(Icons.Default.Close, "إلغاء") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Act(Icons.Default.Download, "تنزيل للجوال") { vm.downloadCloudSelected() }
-                        Act(Icons.Default.Delete, "حذف") { confirmDel = true }
-                    }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${sel.size} محدد — ${Fmt.size(sel.sumOf { it.item.size })}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    IconButton({ vm.downloadCloudSelected() }) { Icon(Icons.Default.Download, "تنزيل للجوال", tint = MaterialTheme.colorScheme.primary) }
+                    IconButton({ confirmDel = true }) { Icon(Icons.Default.Delete, "حذف", tint = Warn) }
+                    IconButton({ vm.cloudSel = rows.mapNotNull { it.second?.item?.id }.toSet() }) { Icon(Icons.Default.SelectAll, "تحديد الكل") }
+                    IconButton({ vm.cloudSel = emptySet() }) { Icon(Icons.Default.Close, "إلغاء") }
                 }
             }
         }

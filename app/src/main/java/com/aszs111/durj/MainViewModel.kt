@@ -87,7 +87,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ai != null) return ai
         val q = query.trim().lowercase()
         val dir = folder
-        val base = files.filter { (dir == null || it.path.substringBeforeLast('/') == dir && (showHidden || !it.name.startsWith("."))) && (cat == "الكل" || it.cat == cat) && (q.isEmpty() || it.name.lowercase().contains(q)) }
+        // a search looks everywhere, in file names and folder names (like Google Drive)
+        val base = if (q.isNotEmpty()) files.filter { (cat == "الكل" || it.cat == cat) && it.path.substringAfter("/emulated/0").lowercase().contains(q) }
+        else files.filter { (dir == null || it.path.substringBeforeLast('/') == dir && (showHidden || !it.name.startsWith("."))) && (cat == "الكل" || it.cat == cat) }
         val c: Comparator<FileItem> = when (sortBy) {
             SortBy.NAME -> compareBy { it.name.lowercase() }
             SortBy.SIZE -> compareBy { it.size }
@@ -125,6 +127,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return cnt.mapValues { (k, v) -> v to (size[k] ?: 0L) }
+    }
+
+    /** Folders on the phone whose name contains the search words. */
+    fun matchFolders(q: String): List<java.io.File> {
+        val w = q.trim().lowercase(); if (w.isEmpty()) return emptyList()
+        return dirStats.keys.filter { it.substringAfterLast('/').lowercase().contains(w) && (showHidden || !it.contains("/.")) }
+            .sortedBy { it.length }.take(300).map { java.io.File(it) }
     }
 
     /** Sub-folders of the current folder, read from the disk. */
@@ -343,6 +352,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     class CloudTree(val dirs: Map<String, List<String>>, val stats: Map<String, Pair<Int, Long>>)
     private val treeCache = HashMap<Src, Pair<List<CloudFile>, CloudTree>>()
 
+    fun cloudMatchFolders(q: String): List<String> {
+        val w = q.trim().lowercase(); if (w.isEmpty()) return emptyList()
+        return cloudTree().dirs.values.flatten().filter { it.substringAfterLast('/').lowercase().contains(w) }.distinct().sortedBy { it.length }.take(300)
+    }
+
     fun cloudTree(): CloudTree {
         val list = cloudFiles()
         treeCache[cloudSrc]?.let { (l, t) -> if (l === list) return t }
@@ -377,8 +391,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun cloudVisible(): List<CloudFile> {
         val q = query.trim().lowercase()
         val dir = (cloudFolder ?: if (cloudBrowse) "" else null)?.lowercase()
-        val base = cloudFiles().filter { (dir == null || it.item.path.substringBeforeLast('/').lowercase() == dir) &&
-            (cat == "الكل" || it.item.cat == cat) && (q.isEmpty() || it.item.name.lowercase().contains(q)) }
+        val base = if (q.isNotEmpty()) cloudFiles().filter { (cat == "الكل" || it.item.cat == cat) && it.item.path.lowercase().contains(q) }
+        else cloudFiles().filter { (dir == null || it.item.path.substringBeforeLast('/').lowercase() == dir) && (cat == "الكل" || it.item.cat == cat) }
         val c: Comparator<CloudFile> = when (sortBy) {
             SortBy.NAME -> compareBy { it.item.name.lowercase() }
             SortBy.SIZE -> compareBy { it.item.size }
@@ -428,6 +442,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a cloud file: downloads it to the cache first. */
     fun openCloud(f: CloudFile) = viewModelScope.launch {
+        if (f.src == Src.DRIVE && f.item.size == 0L && f.link != null) {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(f.link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            return@launch
+        }
         transfer = "فتح ${f.item.name}…"
         try {
             val t = File(ctx.cacheDir, "cloud/" + f.item.name)

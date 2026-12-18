@@ -91,9 +91,9 @@ fun FilesScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(source == null, { vm.source = null; vm.query = ""; vm.clearAi() }, label = { Text("الجوال") })
+            FilterChip(source == null, { vm.source = null; vm.query = ""; vm.clearAi(); vm.cloudSel = emptySet() }, label = { Text("الجوال") })
             com.aszs111.durj.cloud.Src.entries.forEach { s ->
-                FilterChip(source == s, { vm.source = s; vm.cloudSrc = s; vm.cat = "الكل"; vm.query = ""; vm.clearAi(); vm.cloudFolder = null }, label = { Text(s.label) })
+                FilterChip(source == s, { vm.source = s; vm.cloudSrc = s; vm.cat = "الكل"; vm.query = ""; vm.clearAi(); vm.cloudFolder = null; vm.cloudSel = emptySet(); vm.selected = emptySet() }, label = { Text(s.label) })
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -125,7 +125,12 @@ fun FilesScreen(vm: MainViewModel) {
         if (source != null) CloudPane(vm)
         else if (vm.browse && !aiMode && vm.aiResult == null) Column(Modifier.weight(1f)) {
             val dir = vm.folder
-            if (dir == null) BrowseHome(vm)
+            if (vm.query.isNotBlank()) {
+                Text("نتائج «${vm.query}» في كل الجوال: ${vm.matchFolders(vm.query).size} مجلد، ${list.size} ملف",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                FolderContents(vm, null, list, onPeek = { peek = it })
+                SelectionBar(vm) { vm.selected = list.map { it.id }.toSet() }
+            } else if (dir == null) BrowseHome(vm)
             else {
                 Breadcrumb(vm, dir)
                 FolderContents(vm, dir, list, onPeek = { peek = it })

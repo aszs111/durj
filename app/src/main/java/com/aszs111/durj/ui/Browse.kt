@@ -119,17 +119,19 @@ fun Breadcrumb(vm: MainViewModel, dir: String) {
 
 /** Contents of one folder: sub-folders first, then its files. */
 @Composable
-fun FolderContents(vm: MainViewModel, dir: String, files: List<FileItem>, onPeek: (Long?) -> Unit) {
+fun FolderContents(vm: MainViewModel, dir: String?, files: List<FileItem>, onPeek: (Long?) -> Unit) {
     val ctx = LocalContext.current
     val state = rememberLazyListState()
-    val dirs = remember(dir, vm.dirStats, vm.sortBy, vm.showHidden, vm.files) { vm.subFolders(dir) }
+    val dirs = remember(dir, vm.dirStats, vm.sortBy, vm.showHidden, vm.files, vm.query) {
+        if (vm.query.isNotBlank() || dir == null) vm.matchFolders(vm.query) else vm.subFolders(dir)
+    }
     LaunchedEffect(dir) { state.scrollToItem(0) }
     LaunchedEffect(files, vm.highlight) {
         val h = vm.highlight ?: return@LaunchedEffect
         val i = files.indexOfFirst { it.path == h || it.name == h }
         if (i >= 0) state.scrollToItem(dirs.size + maxOf(0, i - 2))
     }
-    androidx.activity.compose.BackHandler {
+    if (dir != null && vm.query.isBlank()) androidx.activity.compose.BackHandler {
         val up = dir.substringBeforeLast('/')
         vm.folder = if (Storage.roots(ctx).any { it.path == dir }) null else up
     }
@@ -139,7 +141,9 @@ fun FolderContents(vm: MainViewModel, dir: String, files: List<FileItem>, onPeek
             items(total, key = { i -> if (i < dirs.size) "d" + dirs[i].absolutePath else "f" + files[i - dirs.size].id }) { i ->
                 if (i < dirs.size) {
                     val d = dirs[i]
-                    FolderRow(d.name, vm.dirStats[d.absolutePath]) { vm.folder = d.absolutePath; vm.highlight = null }
+                    FolderRow(if (vm.query.isNotBlank()) d.absolutePath.substringAfter("/emulated/0") else d.name, vm.dirStats[d.absolutePath]) {
+                        vm.query = ""; vm.folder = d.absolutePath; vm.highlight = null
+                    }
                 } else {
                     val f = files[i - dirs.size]
                     FileRow(f, f.id in vm.selected, vm.selected.isNotEmpty(), onTap = { Share.open(ctx, f.file) },

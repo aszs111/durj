@@ -220,7 +220,7 @@ object AiSearch {
         (q.minSize == null || f.size >= q.minSize) && (q.maxSize == null || f.size <= q.maxSize) &&
         (q.pathWords.isEmpty() || q.pathWords.any { path.contains(it.lowercase()) }) &&
         (q.nameWords.isEmpty() && q.labels.isEmpty() ||
-            q.nameWords.any { name.contains(it.lowercase()) } ||
+            q.nameWords.any { path.contains(it.lowercase()) } ||
             (labels[f.path]?.let { l -> q.labels.any { l.contains(it) } } ?: false))
     }
 
