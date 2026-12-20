@@ -99,7 +99,7 @@ fun Modifier.dragSelect(
                 val id = idAt(i) ?: return@detectDragGesturesAfterLongPress
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 session.anchor = i; session.last = i; session.anchorId = id; session.start = p
-                if (onPeek != null) session.pending = true else begin()
+                begin()  // long press selects the file at once (like any file manager)
                 lastPos = p
             },
             onDrag = { change, _ ->
