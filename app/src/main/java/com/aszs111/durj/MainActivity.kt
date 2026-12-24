@@ -112,6 +112,13 @@ fun App(vm: MainViewModel, startTab: String?) {
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && loc != null) { vm.go(loc); tab = 0 }
     }
 
+    vm.localBookAsk?.let { (b, l) ->
+        androidx.compose.material3.AlertDialog(onDismissRequest = { vm.localBookAsk = null },
+            title = { androidx.compose.material3.Text(b.name) },
+            text = { androidx.compose.material3.Text("كتاب. ماذا تريد؟") },
+            confirmButton = { androidx.compose.material3.Button({ vm.localBookAsk = null; vm.readInMaqruat(listOf(b.file)) }) { androidx.compose.material3.Text("اقرأ في مقروءات") } },
+            dismissButton = { androidx.compose.material3.TextButton({ vm.localBookAsk = null; vm.viewNow(b, l) }) { androidx.compose.material3.Text("افتح عاديًّا") } })
+    }
     if (vm.viewing != null) com.aszs111.durj.ui.SwipeViewer(vm.viewList, vm.viewIndex,
         onClose = { vm.viewing = null },
         onLocate = { f -> vm.viewing = null; vm.go(Loc(null, f.path.substringBeforeLast('/'), f.path)) },

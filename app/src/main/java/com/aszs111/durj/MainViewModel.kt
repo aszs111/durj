@@ -68,7 +68,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Tap on a file: Durj's viewer for common types, otherwise the system (which offers «Always»). */
     var viewList by mutableStateOf<List<FileItem>>(emptyList()); private set
     var viewIndex by mutableStateOf(0); private set
+    /** كتاب محلي ضُغط عليه: يُسأل المستخدم أيقرؤه في «مقروءات» أم يفتحه عاديًّا. */
+    var localBookAsk by mutableStateOf<Pair<FileItem, List<FileItem>>?>(null)
     fun view(f: FileItem, list: List<FileItem> = listOf(f)) {
+        if (localBookAsk == null && f.ext.lowercase() in com.aszs111.durj.transfer.Share.BOOK) { localBookAsk = f to list; return }
+        viewNow(f, list)
+    }
+    fun viewNow(f: FileItem, list: List<FileItem> = listOf(f)) {
         if (inApp() && f.ext in VIEWABLE) {
             val l = list.filter { it.ext in VIEWABLE }.ifEmpty { listOf(f) }
             viewList = l; viewIndex = l.indexOfFirst { it.id == f.id }.coerceAtLeast(0); viewing = f
@@ -510,8 +516,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** ينزّل كتب السحابة المحددة إلى الذاكرة المؤقتة ثم يرسلها إلى «مقروءات». */
-    fun readCloudInMaqruat() = viewModelScope.launch {
-        val m = cloudById(); val fs = cloudSel.mapNotNull { m[it] }.filter { it.item.ext.lowercase() in com.aszs111.durj.transfer.Share.BOOK }
+    var bookAsk by mutableStateOf<CloudFile?>(null)
+    fun readCloudInMaqruat(only: List<CloudFile>? = null) = viewModelScope.launch {
+        val m = cloudById(); val fs = (only ?: cloudSel.mapNotNull { m[it] }).filter { it.item.ext.lowercase() in com.aszs111.durj.transfer.Share.BOOK }
         if (fs.isEmpty()) { message = "اختر كتابًا: PDF أو EPUB أو Word أو نصًّا"; return@launch }
         try {
             val out = withContext(Dispatchers.IO) { fs.mapIndexed { i, f ->

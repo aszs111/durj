@@ -170,7 +170,8 @@ fun CloudPane(vm: MainViewModel) {
                         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
                 } else {
                     val id = f.item.id
-                    FileRow(f.item, id in vm.cloudSel, vm.cloudSel.isNotEmpty() || dups != null, onTap = { vm.openCloud(f) },
+                    FileRow(f.item, id in vm.cloudSel, vm.cloudSel.isNotEmpty() || dups != null,
+                        onTap = { if (f.item.ext.lowercase() in com.aszs111.durj.transfer.Share.BOOK) vm.bookAsk = f else vm.openCloud(f) },
                         onCheck = { vm.cloudSel = if (id in vm.cloudSel) vm.cloudSel - id else vm.cloudSel + id },
                         mark = f.item.path.equals(vm.highlight, true))
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -179,6 +180,13 @@ fun CloudPane(vm: MainViewModel) {
         }
         FastScroller(state, total) { i -> if (i < dirRows.size) dirRows[i].substringAfterLast('/').take(1) else sortLabel(rows.getOrNull(i - dirRows.size)?.second?.item, vm.sortBy) }
         }
+        vm.bookAsk?.let { b ->
+            AlertDialog(onDismissRequest = { vm.bookAsk = null },
+                title = { Text(b.item.name) },
+                text = { Text("كتاب ${Fmt.size(b.item.size)}. ماذا تريد؟") },
+                confirmButton = { Button({ vm.bookAsk = null; vm.readCloudInMaqruat(listOf(b)) }) { Text("اقرأ في مقروءات") } },
+                dismissButton = { TextButton({ vm.bookAsk = null; vm.openCloud(b) }) { Text("افتح عاديًّا") } })
+        }
         if (vm.cloudSel.isNotEmpty()) {
             val m = all.associateBy { it.item.id }
             val sel = vm.cloudSel.mapNotNull { m[it] }
@@ -186,7 +194,7 @@ fun CloudPane(vm: MainViewModel) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${sel.size} محدد — ${Fmt.size(sel.sumOf { it.item.size })}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp),
                         style = MaterialTheme.typography.bodyMedium)
-                    IconButton({ vm.readCloudInMaqruat() }) { Icon(Icons.AutoMirrored.Filled.MenuBook, "اقرأ في مقروءات", tint = MaterialTheme.colorScheme.primary) }
+                    TextButton({ vm.readCloudInMaqruat() }) { Icon(Icons.AutoMirrored.Filled.MenuBook, null); Text(" مقروءات") }
                     IconButton({ vm.downloadCloudSelected() }) { Icon(Icons.Default.Download, "تنزيل للجوال", tint = MaterialTheme.colorScheme.primary) }
                     IconButton({ confirmDel = true }) { Icon(Icons.Default.Delete, "حذف", tint = Warn) }
                     IconButton({ vm.cloudSel = rows.mapNotNull { it.second?.item?.id }.toSet() }) { Icon(Icons.Default.SelectAll, "تحديد الكل") }
