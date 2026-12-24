@@ -128,7 +128,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LostList(vm: MainView
                 }
             }
         }
-        FastScroller(state, list.size) { i -> sortLabel(list.getOrNull(i)?.item, sortBy) }
+        FastScroller(state, list.size, name = { i -> list.getOrNull(i)?.item?.name }) { i -> sortLabel(list.getOrNull(i)?.item, sortBy) }
         }
         if (sel.isNotEmpty()) {
             val chosen = list.filter { it.item.id in sel }

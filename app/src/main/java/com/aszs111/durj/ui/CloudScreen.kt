@@ -178,7 +178,7 @@ fun CloudPane(vm: MainViewModel) {
                 }
             }
         }
-        FastScroller(state, total) { i -> if (i < dirRows.size) dirRows[i].substringAfterLast('/').take(1) else sortLabel(rows.getOrNull(i - dirRows.size)?.second?.item, vm.sortBy) }
+        FastScroller(state, total, name = { i -> if (i < dirRows.size) "📁 " + dirRows[i].substringAfterLast('/') else rows.getOrNull(i - dirRows.size)?.second?.item?.name }) { i -> if (i < dirRows.size) dirRows[i].substringAfterLast('/').take(1) else sortLabel(rows.getOrNull(i - dirRows.size)?.second?.item, vm.sortBy) }
         }
         vm.bookAsk?.let { b ->
             AlertDialog(onDismissRequest = { vm.bookAsk = null },

@@ -154,6 +154,6 @@ fun FolderContents(vm: MainViewModel, dir: String?, files: List<FileItem>, onPee
             }
             if (total == 0) item { Text("المجلد فارغ", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        FastScroller(state, total) { i -> if (i < dirs.size) dirs[i].name.take(1) else sortLabel(files.getOrNull(i - dirs.size), vm.sortBy) }
+        FastScroller(state, total, name = { i -> if (i < dirs.size) "📁 " + dirs[i].name else files.getOrNull(i - dirs.size)?.name }) { i -> if (i < dirs.size) dirs[i].name.take(1) else sortLabel(files.getOrNull(i - dirs.size), vm.sortBy) }
     }
 }

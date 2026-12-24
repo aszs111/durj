@@ -188,7 +188,7 @@ fun FilesScreen(vm: MainViewModel) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
         }
-        FastScroller(state, list.size) { i -> sortLabel(list.getOrNull(i), vm.sortBy) }
+        FastScroller(state, list.size, name = { i -> list.getOrNull(i)?.name }) { i -> sortLabel(list.getOrNull(i), vm.sortBy) }
         }
         SelectionBar(vm) { vm.selected = list.map { it.id }.toSet() }
         }
@@ -329,7 +329,7 @@ fun DupsScreen(vm: MainViewModel) {
                     onCheck = { vm.selected = if (f.id in vm.selected) vm.selected - f.id else vm.selected + f.id })
             }
         }
-        FastScroller(state, rows.size) { i -> "مجموعة ${(rows.getOrNull(i)?.first ?: 0) + 1}" }
+        FastScroller(state, rows.size, name = { i -> rows.getOrNull(i)?.second?.name }) { i -> "مجموعة ${(rows.getOrNull(i)?.first ?: 0) + 1}" }
         }
         SelectionBar(vm) { vm.selected = rows.mapNotNull { it.second?.id }.toSet() }
     }
