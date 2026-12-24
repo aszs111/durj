@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bluetooth
@@ -211,6 +212,7 @@ fun SelectionBar(vm: MainViewModel, extra: (@Composable () -> Unit)? = null, sel
                 IconButton({ vm.selected = emptySet() }) { Icon(Icons.Default.Close, "إلغاء") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (sel.all { Share.isBook(it.file) }) Act(Icons.AutoMirrored.Filled.MenuBook, "اقرأ في مقروءات") { vm.readInMaqruat(sel.map { it.file }) }
                 Act(Icons.Default.Share, "مشاركة") { Share.share(ctx, sel.map { it.file }) }
                 Act(Icons.Default.Bluetooth, "بلوتوث") { Share.bluetooth(ctx, sel.map { it.file }) }
                 Act(Icons.Default.DriveFileMove, "نقل/نسخ") { moveDlg = true }
@@ -345,7 +347,7 @@ fun PeekHost(vm: MainViewModel, peek: Long?, close: () -> Unit) {
         onSelect = { vm.selected = if (item.id in vm.selected) vm.selected - item.id else vm.selected + item.id },
         onShare = { Share.share(ctx, listOf(item.file)) },
         onTrash = { vm.selected = setOf(item.id); vm.trashSelected() },
-        onDismiss = close)
+        onDismiss = close, onRead = { vm.readInMaqruat(listOf(item.file)) })
     open?.let { f -> PreviewDialog(f, "", null, load = { f.file }, onRestore = {}, onClose = { open = null }) }
 }
 

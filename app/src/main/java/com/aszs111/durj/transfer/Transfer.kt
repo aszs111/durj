@@ -23,6 +23,31 @@ object Share {
         else Intent(Intent.ACTION_SEND_MULTIPLE).setType(mime).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     }
 
+    /** امتدادات الكتب التي يقرؤها تطبيق «مقروءات». */
+    val BOOK = setOf("pdf", "epub", "docx", "txt", "html", "htm", "md")
+    const val MAQRUAT_URL = "https://aszs111.github.io/seer/"
+    fun isBook(f: File) = f.extension.lowercase() in BOOK
+
+    /**
+     * يرسل الكتب إلى «مقروءات» (تطبيق ويب مثبّت على الشاشة الرئيسية) عبر قائمة المشاركة.
+     * يبحث عن التطبيق باسمه بين من يستقبلون المشاركة؛ وإن لم يجده فتح موقعه ليُثبَّت.
+     * يعيد false إن لم يكن «مقروءات» مثبّتًا.
+     */
+    fun toMaqruat(ctx: Context, files: List<File>): Boolean {
+        val i = intent(ctx, files).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val uris = files.map { uri(ctx, it) }
+        i.clipData = android.content.ClipData.newRawUri("", uris[0]).also { c -> uris.drop(1).forEach { c.addItem(android.content.ClipData.Item(it)) } }
+        val target = ctx.packageManager.queryIntentActivities(i, 0).firstOrNull {
+            it.loadLabel(ctx.packageManager).toString().contains("مقروءات") || it.activityInfo.packageName.startsWith("org.chromium.webapk") && it.activityInfo.applicationInfo.loadLabel(ctx.packageManager).toString().contains("مقروءات")
+        }
+        if (target != null) {
+            i.setClassName(target.activityInfo.packageName, target.activityInfo.name)
+            ctx.startActivity(i); return true
+        }
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MAQRUAT_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return false
+    }
+
     fun share(ctx: Context, files: List<File>) {
         val i = intent(ctx, files).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(Intent.createChooser(i, "مشاركة").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

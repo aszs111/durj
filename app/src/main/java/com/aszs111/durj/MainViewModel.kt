@@ -504,6 +504,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         transfer = null
     }
 
+    /** يرسل ملفًا محليًّا إلى «مقروءات». */
+    fun readInMaqruat(files: List<File>) {
+        if (!com.aszs111.durj.transfer.Share.toMaqruat(ctx, files)) message = "«مقروءات» غير مثبّت: فُتح موقعه، فثبّته من قائمة المتصفح («إضافة إلى الشاشة الرئيسية») ثم أعد المحاولة"
+    }
+
+    /** ينزّل كتب السحابة المحددة إلى الذاكرة المؤقتة ثم يرسلها إلى «مقروءات». */
+    fun readCloudInMaqruat() = viewModelScope.launch {
+        val m = cloudById(); val fs = cloudSel.mapNotNull { m[it] }.filter { it.item.ext.lowercase() in com.aszs111.durj.transfer.Share.BOOK }
+        if (fs.isEmpty()) { message = "اختر كتابًا: PDF أو EPUB أو Word أو نصًّا"; return@launch }
+        try {
+            val out = withContext(Dispatchers.IO) { fs.mapIndexed { i, f ->
+                transfer = "تجهيز ${i + 1} من ${fs.size}: ${f.item.name}"
+                val t = File(ctx.cacheDir, "cloud/" + f.item.name); t.parentFile?.mkdirs()
+                if (!(t.exists() && t.length() == f.item.size)) Cloud.download(ctx, f, t); t } }
+            transfer = null; cloudSel = emptySet(); readInMaqruat(out)
+        } catch (e: Exception) { transfer = null; message = "تعذر التجهيز: ${e.message}" }
+    }
+
     fun uploadSelected(s: Src, folder: String) = viewModelScope.launch {
         val fs = selectedFiles()
         var ok = 0

@@ -1,6 +1,7 @@
 package com.aszs111.durj.ui
 
 import android.graphics.Bitmap
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -252,7 +253,7 @@ fun bigThumb(f: File, ext: String): Bitmap? = try {
 
 /** Card shown on a long press (without moving the finger). */
 @Composable
-fun PeekCard(item: FileItem, selected: Boolean, onOpen: () -> Unit, onSelect: () -> Unit, onShare: () -> Unit, onTrash: () -> Unit, onDismiss: () -> Unit) {
+fun PeekCard(item: FileItem, selected: Boolean, onOpen: () -> Unit, onSelect: () -> Unit, onShare: () -> Unit, onTrash: () -> Unit, onDismiss: () -> Unit, onRead: (() -> Unit)? = null) {
     Dialog(onDismissRequest = onDismiss) {
         DurjTheme {
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
@@ -274,6 +275,7 @@ fun PeekCard(item: FileItem, selected: Boolean, onOpen: () -> Unit, onSelect: ()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         Act(androidx.compose.material.icons.Icons.Default.Visibility, "عرض") { onOpen() }
                         Act(androidx.compose.material.icons.Icons.Default.CheckCircle, if (selected) "إلغاء التحديد" else "تحديد") { onSelect(); onDismiss() }
+                        if (onRead != null && item.ext.lowercase() in com.aszs111.durj.transfer.Share.BOOK) Act(androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook, "مقروءات") { onRead(); onDismiss() }
                         Act(androidx.compose.material.icons.Icons.Default.Share, "مشاركة") { onShare(); onDismiss() }
                         Act(androidx.compose.material.icons.Icons.Default.Delete, "للسلة") { onTrash(); onDismiss() }
                     }

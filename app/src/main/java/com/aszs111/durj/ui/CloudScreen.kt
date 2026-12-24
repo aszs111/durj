@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -185,6 +186,7 @@ fun CloudPane(vm: MainViewModel) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${sel.size} محدد — ${Fmt.size(sel.sumOf { it.item.size })}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp),
                         style = MaterialTheme.typography.bodyMedium)
+                    IconButton({ vm.readCloudInMaqruat() }) { Icon(Icons.AutoMirrored.Filled.MenuBook, "اقرأ في مقروءات", tint = MaterialTheme.colorScheme.primary) }
                     IconButton({ vm.downloadCloudSelected() }) { Icon(Icons.Default.Download, "تنزيل للجوال", tint = MaterialTheme.colorScheme.primary) }
                     IconButton({ confirmDel = true }) { Icon(Icons.Default.Delete, "حذف", tint = Warn) }
                     IconButton({ vm.cloudSel = rows.mapNotNull { it.second?.item?.id }.toSet() }) { Icon(Icons.Default.SelectAll, "تحديد الكل") }
