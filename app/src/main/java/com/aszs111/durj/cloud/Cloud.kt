@@ -52,6 +52,7 @@ object CloudPrefs {
     internal fun getLong(c: Context, k: String) = p(c).getLong(k, 0L)
     fun disconnect(c: Context, s: Src) {
         if (s == Src.DROPBOX) p(c).edit().remove("dbx_refresh").remove("dbx_access").apply() else setDrive(c, false)
+        CloudSync.clear(c, s)
     }
 }
 
@@ -161,7 +162,7 @@ object Dropbox {
         return res.getString("access_token")
     }
 
-    private fun api(c: Context, endpoint: String, body: JSONObject): JSONObject =
+    internal fun api(c: Context, endpoint: String, body: JSONObject): JSONObject =
         JSONObject(Http.call("POST", "https://api.dropboxapi.com/2/$endpoint",
             mapOf("Authorization" to "Bearer ${token(c)}", "Content-Type" to "application/json"), body.toString().toByteArray()))
 
@@ -235,7 +236,7 @@ object Dropbox {
 // ======================= Google Drive =======================
 object Drive {
     const val SCOPE = "https://www.googleapis.com/auth/drive"
-    private const val FOLDER = "application/vnd.google-apps.folder"
+    internal const val FOLDER = "application/vnd.google-apps.folder"
 
     fun request(): AuthorizationRequest = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE))).build()
 
@@ -251,7 +252,7 @@ object Drive {
         return r.accessToken!!
     }
 
-    private fun h(c: Context) = mapOf("Authorization" to "Bearer ${token(c)}")
+    internal fun h(c: Context) = mapOf("Authorization" to "Bearer ${token(c)}")
 
     fun listAll(c: Context, progress: (Int) -> Unit): List<CloudFile> {
         val headers = h(c)
@@ -321,7 +322,7 @@ object Drive {
 }
 
 object Cloud {
-    fun list(c: Context, s: Src, p: (Int) -> Unit) = if (s == Src.DROPBOX) Dropbox.listAll(c, p) else Drive.listAll(c, p)
+    fun list(c: Context, s: Src, p: (Int) -> Unit) = CloudSync.sync(c, s, false, p)
     fun delete(c: Context, f: CloudFile) = if (f.src == Src.DROPBOX) Dropbox.delete(c, f.ref) else Drive.delete(c, f.ref)
     fun download(c: Context, f: CloudFile, dest: File) = if (f.src == Src.DROPBOX) Dropbox.download(c, f.ref, dest) else Drive.download(c, f.ref, dest)
     fun upload(c: Context, s: Src, f: File, folder: String, p: (Long) -> Unit) = if (s == Src.DROPBOX) Dropbox.upload(c, f, folder, p) else Drive.upload(c, f, folder, p)
@@ -336,5 +337,142 @@ object Cloud {
     fun backedUp(local: List<FileItem>, cloud: List<CloudFile>): List<FileItem> {
         val keys = cloud.map { it.item.name.lowercase() + "|" + it.item.size }.toHashSet()
         return local.filter { it.size > 0 && (it.name.lowercase() + "|" + it.size) in keys }
+    }
+}
+
+
+// ======================= saved lists + "what changed since last time" =======================
+/**
+ * Keeps each cloud's file list on the phone. Next time only the changes are asked for:
+ * Dropbox gives a cursor (list_folder/continue), Google Drive a page token (changes API).
+ */
+object CloudSync {
+    class State(val token: String, val recs: HashMap<String, JSONArray>)
+
+    private fun file(c: Context, s: Src) = File(c.filesDir, "cloud_${s.name.lowercase()}.json")
+    private fun stableId(s: Src, ref: String) = s.idBase + (ref.hashCode().toLong() and 0xffffffffL)
+
+    fun load(c: Context, s: Src): State? = try {
+        val o = JSONObject(file(c, s).readText()); val r = o.getJSONObject("r")
+        val m = HashMap<String, JSONArray>(r.length() * 2)
+        r.keys().forEach { m[it] = r.getJSONArray(it) }
+        State(o.getString("t"), m)
+    } catch (e: Exception) { null }
+
+    private fun save(c: Context, s: Src, st: State) {
+        val r = JSONObject(); st.recs.forEach { (k, v) -> r.put(k, v) }
+        val tmp = File(c.filesDir, "cloud_tmp.json")
+        tmp.writeText(JSONObject().put("t", st.token).put("r", r).toString()); tmp.renameTo(file(c, s))
+    }
+
+    fun clear(c: Context, s: Src) { file(c, s).delete() }
+
+    /** The saved list, without any network call (null if none yet). */
+    fun cached(c: Context, s: Src): List<CloudFile>? = load(c, s)?.let { build(s, it) }
+
+    fun sync(c: Context, s: Src, full: Boolean, progress: (Int) -> Unit): List<CloudFile> {
+        val old = if (full) null else load(c, s)
+        val st = if (s == Src.DROPBOX) dropbox(c, old, progress) else drive(c, old, progress)
+        save(c, s, st)
+        return build(s, st)
+    }
+
+    private fun item(s: Src, ref: String, name: String, path: String, size: Long, date: Long): FileItem {
+        val ext = Storage.extOf(name)
+        return FileItem(stableId(s, ref), path, name, size, date, ext, Cats.of(ext))
+    }
+
+    // ---- Dropbox: rec = [path_display, name, size, date, hash] keyed by path_lower
+    private fun dropbox(c: Context, old: State?, progress: (Int) -> Unit): State {
+        val recs = old?.recs ?: HashMap()
+        var r = if (old == null) Dropbox.api(c, "files/list_folder", JSONObject().put("path", "").put("recursive", true).put("limit", 2000))
+        else try { Dropbox.api(c, "files/list_folder/continue", JSONObject().put("cursor", old.token)) }
+        catch (e: Http.HttpError) { if (e.code == 409) return dropbox(c, null, progress) else throw e }
+        while (true) {
+            val e = r.getJSONArray("entries")
+            for (i in 0 until e.length()) {
+                val o = e.getJSONObject(i); val pl = o.optString("path_lower")
+                when (o.optString(".tag")) {
+                    "file" -> recs[pl] = JSONArray().put(o.optString("path_display")).put(o.getString("name")).put(o.optLong("size"))
+                        .put(isoTime(o.optString("server_modified"))).put(o.optString("content_hash"))
+                    "deleted" -> { recs.remove(pl); val pre = "$pl/"; recs.keys.removeAll { it.startsWith(pre) } }
+                }
+            }
+            progress(recs.size)
+            if (!r.optBoolean("has_more")) break
+            r = Dropbox.api(c, "files/list_folder/continue", JSONObject().put("cursor", r.getString("cursor")))
+        }
+        return State(r.getString("cursor"), recs)
+    }
+
+    // ---- Google Drive: rec = [name, mime, size, date, md5, parent, link] keyed by file id
+    private const val FIELDS = "id,name,mimeType,size,modifiedTime,md5Checksum,parents,webViewLink"
+    private fun rec(o: JSONObject) = JSONArray().put(o.optString("name")).put(o.optString("mimeType"))
+        .put(o.optString("size", "0").toLongOrNull() ?: 0L).put(isoTime(o.optString("modifiedTime"))).put(o.optString("md5Checksum"))
+        .put(o.optJSONArray("parents")?.optString(0) ?: "").put(o.optString("webViewLink"))
+
+    private fun drive(c: Context, old: State?, progress: (Int) -> Unit): State {
+        val h = Drive.h(c)
+        if (old == null) {
+            val token = JSONObject(Http.call("GET", "https://www.googleapis.com/drive/v3/changes/startPageToken", h)).getString("startPageToken")
+            val recs = HashMap<String, JSONArray>()
+            var page: String? = null
+            do {
+                val url = "https://www.googleapis.com/drive/v3/files?pageSize=1000&q=" + URLEncoder.encode("trashed=false and 'me' in owners", "UTF-8") +
+                    "&fields=" + URLEncoder.encode("nextPageToken,files($FIELDS)", "UTF-8") + (page?.let { "&pageToken=" + URLEncoder.encode(it, "UTF-8") } ?: "")
+                val r = JSONObject(Http.call("GET", url, h))
+                val a = r.optJSONArray("files") ?: JSONArray()
+                for (i in 0 until a.length()) { val o = a.getJSONObject(i); recs[o.getString("id")] = rec(o) }
+                progress(recs.size)
+                page = r.optString("nextPageToken").ifBlank { null }
+            } while (page != null)
+            return State(token, recs)
+        }
+        val recs = old.recs
+        var token = old.token
+        while (true) {
+            val url = "https://www.googleapis.com/drive/v3/changes?pageSize=1000&includeRemoved=true&spaces=drive&pageToken=" + URLEncoder.encode(token, "UTF-8") +
+                "&fields=" + URLEncoder.encode("nextPageToken,newStartPageToken,changes(fileId,removed,file($FIELDS,trashed,ownedByMe))", "UTF-8")
+            val r = try { JSONObject(Http.call("GET", url, h)) } catch (e: Http.HttpError) {
+                if (e.code == 404 || e.code == 410 || e.code == 400) return drive(c, null, progress) else throw e
+            }
+            val a = r.optJSONArray("changes") ?: JSONArray()
+            for (i in 0 until a.length()) {
+                val ch = a.getJSONObject(i); val id = ch.optString("fileId"); val f = ch.optJSONObject("file")
+                if (ch.optBoolean("removed") || f == null || f.optBoolean("trashed") || !f.optBoolean("ownedByMe", true)) recs.remove(id)
+                else recs[id] = rec(f)
+            }
+            progress(recs.size)
+            val next = r.optString("nextPageToken")
+            if (next.isBlank()) { token = r.optString("newStartPageToken").ifBlank { token }; break } else token = next
+        }
+        return State(token, recs)
+    }
+
+    private val NATIVE = mapOf("document" to "doc", "spreadsheet" to "sheet", "presentation" to "slides", "map" to "map", "form" to "form",
+        "drawing" to "draw", "shortcut" to "link", "site" to "site", "script" to "script", "jam" to "jam")
+
+    private fun build(s: Src, st: State): List<CloudFile> {
+        if (s == Src.DROPBOX) return st.recs.map { (pl, a) ->
+            CloudFile(item(s, pl, a.getString(1), a.getString(0), a.optLong(2), a.optLong(3)), s, pl, a.optString(4).ifBlank { null }, null)
+        }
+        val folders = st.recs.filter { it.value.optString(1) == Drive.FOLDER }
+        val memo = HashMap<String, String>()
+        fun pathOf(id: String?, depth: Int = 0): String {
+            if (id.isNullOrBlank()) return ""
+            memo[id]?.let { return it }
+            val f = folders[id] ?: return ""
+            val p = (if (depth > 30) "" else pathOf(f.optString(5), depth + 1)) + "/" + f.optString(0)
+            memo[id] = p; return p
+        }
+        return st.recs.filter { it.value.optString(1) != Drive.FOLDER }.map { (id, a) ->
+            val name = a.optString(0); val mime = a.optString(1)
+            var it = item(s, id, name, pathOf(a.optString(5)) + "/" + name, a.optLong(2), a.optLong(3))
+            if (mime.startsWith("application/vnd.google-apps.")) {
+                val kind = mime.substringAfterLast('.')
+                it = it.copy(ext = NATIVE[kind] ?: kind, cat = "مستندات")
+            }
+            CloudFile(it, s, id, a.optString(4).ifBlank { null }, a.optString(6).ifBlank { "https://drive.google.com/open?id=$id" }, mime)
+        }
     }
 }

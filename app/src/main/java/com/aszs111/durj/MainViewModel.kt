@@ -422,13 +422,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     private fun cloudById() = cloudFiles().associateBy { it.item.id }
 
-    fun loadCloud(s: Src = cloudSrc) = viewModelScope.launch {
+    /** true while a saved cloud list is shown and only the changes are being fetched */
+    var cloudRefreshing by mutableStateOf(false); private set
+
+    fun loadCloud(s: Src = cloudSrc, full: Boolean = false) = viewModelScope.launch {
+        if (cloud[s] == null && !full) withContext(Dispatchers.IO) { com.aszs111.durj.cloud.CloudSync.cached(ctx, s) }?.let { cloud = cloud + (s to it) }
+        cloudRefreshing = cloud[s] != null && !full
         cloudLoading = 0
         try {
-            val l = withContext(Dispatchers.IO) { Cloud.list(ctx, s) { cloudLoading = it } }
-            cloud = cloud + (s to l); cloudSel = emptySet(); cloudDups = null
-        } catch (e: Exception) { message = "تعذر جلب ملفات ${s.label}: ${e.message}" }
-        cloudLoading = null
+            val l = withContext(Dispatchers.IO) { com.aszs111.durj.cloud.CloudSync.sync(ctx, s, full) { cloudLoading = it } }
+            cloud = cloud + (s to l); cloudDups = null
+            if (cloudSel.isNotEmpty()) { val ids = l.map { it.item.id }.toHashSet(); cloudSel = cloudSel.filter { it in ids }.toSet() }
+        } catch (e: Exception) { message = "تعذر تحديث ملفات ${s.label}: ${e.message}" }
+        cloudLoading = null; cloudRefreshing = false
     }
 
     fun cloudVisible(): List<CloudFile> {
@@ -602,7 +608,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             "dropbox" -> "استُرجع $n ملف إلى مكانه في Dropbox"
             else -> "استُرجع $n ملف إلى مكانه في Google Drive"
         }, if (n > 0) loc else null)
-        if (kind != "hidden") { loadLost(kind); cloud = emptyMap() } else scan()
+        if (kind != "hidden") { loadLost(kind); loadCloud(if (kind == "dropbox") Src.DROPBOX else Src.DRIVE) } else scan()
     }
 
     fun afterSystemRestore(items: List<Lost>) {

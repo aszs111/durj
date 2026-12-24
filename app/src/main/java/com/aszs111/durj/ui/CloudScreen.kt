@@ -70,7 +70,7 @@ fun CloudPane(vm: MainViewModel) {
     val s = vm.cloudSrc
     @Suppress("UNUSED_VARIABLE") val ver = vm.cloudVersion
     if (!Cloud.connected(ctx, s)) { ConnectCard(vm, s); return }
-    LaunchedEffect(s) { if (vm.cloud[s] == null) vm.loadCloud(s) }
+    LaunchedEffect(s) { vm.loadCloud(s) }  // saved list at once, then only the changes
 
     val state = rememberLazyListState()
     val dups = vm.cloudDups
@@ -120,12 +120,13 @@ fun CloudPane(vm: MainViewModel) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text("المكررات (بالمحتوى)") }, onClick = { tools = false; vm.findCloudDups(false) })
                     androidx.compose.material3.DropdownMenuItem(text = { Text("المكررات بالاسم والحجم") }, onClick = { tools = false; vm.findCloudDups(true) })
                     androidx.compose.material3.DropdownMenuItem(text = { Text("ما له نسخة على الجوال") }, onClick = { tools = false; vm.showBackedUp() })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("تحديث القائمة") }, onClick = { tools = false; vm.loadCloud() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("تحديث القائمة (الجديد فقط)") }, onClick = { tools = false; vm.loadCloud() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("إعادة جلب كاملة") }, onClick = { tools = false; vm.loadCloud(full = true) })
                     androidx.compose.material3.DropdownMenuItem(text = { Text("فصل الحساب") }, onClick = { tools = false; CloudPrefs.disconnect(ctx, s); vm.cloudChanged() })
                 }
             }
         }
-        vm.cloudLoading?.let { Progress("جارٍ جلب قائمة ${s.label}… $it", null) }
+        vm.cloudLoading?.let { Progress(if (vm.cloudRefreshing) "تحديث ${s.label} في الخلفية… (القائمة من آخر مرة)" else "جارٍ جلب قائمة ${s.label} كاملة… $it", null) }
         if (browsing && vm.query.isNotBlank()) Text("نتائج «${vm.query}» في كل ${s.label}: ${dirRows.size} مجلد، ${rows.size} ملف",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
         else if (browsing) CloudBreadcrumb(s.label, vm.cloudFolder) { vm.cloudFolder = it; vm.highlight = null }
