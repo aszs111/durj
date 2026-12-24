@@ -176,7 +176,7 @@ fun FilesScreen(vm: MainViewModel) {
             Text("البحث الذكي يفهم مثل: صور هذا الشهر، فيديو واتساب، كتب PDF الكبيرة، صور 2024.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
-        if (vm.scanning) Progress("جارٍ قراءة الملفات… ${vm.scanCount}", null)
+        if (vm.scanning) Progress(if (vm.refreshing) "تحديث في الخلفية… (القائمة المعروضة من آخر مرة)" else "جارٍ قراءة الملفات أول مرة… ${vm.scanCount}", null)
         vm.transfer?.let { Progress(it, null) }
         Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize().dragSelect(state, vm.selected, { i -> list.getOrNull(i)?.id }, onPeek = { peek = it }) { vm.selected = it }, state = state) {

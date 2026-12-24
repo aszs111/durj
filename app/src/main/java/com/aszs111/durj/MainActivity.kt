@@ -84,7 +84,7 @@ fun App(vm: MainViewModel, startTab: String?) {
     var granted by remember { mutableStateOf(hasStorage(ctx)) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) granted = hasStorage(ctx) }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) { granted = hasStorage(ctx); if (granted && vm.files.isNotEmpty()) vm.scan() } }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
     if (!granted) { PermissionScreen(); return }

@@ -115,14 +115,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return if (desc) base.sortedWith(c.reversed()) else base.sortedWith(c)
     }
 
-    fun scan() {
+    private var index: HashMap<String, com.aszs111.durj.data.FileIndex.Dir>? = null
+    private val idByPath = HashMap<String, Long>()
+    private var nextId = 1L
+    private fun idFor(p: String) = idByPath.getOrPut(p) { nextId++ }
+    /** true while the saved list is shown and the phone is being checked for changes in the background */
+    var refreshing by mutableStateOf(false); private set
+
+    private suspend fun show(list: List<FileItem>) {
+        files = list; _byId = list.associateBy { it.id }
+        dirStats = withContext(Dispatchers.Default) { buildDirStats(list) }
+        if (selected.isNotEmpty()) selected = selected.filter { it in _byId }.toSet()
+    }
+
+    /**
+     * Shows the saved index at once, then re-reads only the folders that changed since last time.
+     * full = true reads everything again (also done automatically once a week).
+     */
+    fun scan(full: Boolean = false) {
         if (scanning) return
         scanning = true
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { Storage.scan(ctx) { n -> scanCount = n } }
-            files = list; _byId = list.associateBy { it.id }
-            dirStats = withContext(Dispatchers.Default) { buildDirStats(list) }
-            selected = emptySet(); groups = null; scanning = false
+            val prefs = ctx.getSharedPreferences("index", android.content.Context.MODE_PRIVATE)
+            if (index == null) {
+                index = withContext(Dispatchers.IO) { com.aszs111.durj.data.FileIndex.load(ctx) }
+                index?.let { show(withContext(Dispatchers.Default) { com.aszs111.durj.data.FileIndex.items(it, ::idFor) }) }
+            }
+            refreshing = files.isNotEmpty()
+            val weekly = System.currentTimeMillis() - prefs.getLong("fullAt", 0L) > 7 * 86_400_000L
+            val doFull = full || weekly || index == null
+            val (m, _) = withContext(Dispatchers.IO) { com.aszs111.durj.data.FileIndex.refresh(ctx, if (doFull) null else index) { n -> scanCount = n } }
+            index = m
+            show(withContext(Dispatchers.Default) { com.aszs111.durj.data.FileIndex.items(m, ::idFor) })
+            groups = null; scanning = false; refreshing = false
+            withContext(Dispatchers.IO) { com.aszs111.durj.data.FileIndex.save(ctx, m) }
+            if (doFull) prefs.edit().putLong("fullAt", System.currentTimeMillis()).apply()
         }
     }
 

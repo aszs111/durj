@@ -333,6 +333,13 @@ private fun SettingsPage(vm: MainViewModel) {
             }) { Text("اسمح بالظهور فوق التطبيقات (لتظهر النافذة فورًا)") }
             Text("دون هذا الإذن يظهر إشعار تضغطه لفتح النافذة.", style = MaterialTheme.typography.bodySmall)
 
+            SectionTitle("فهرس الملفات")
+            Text("يحفظ دُرج قائمة ملفاتك ويعرضها فورًا عند الفتح، ثم يقرأ في الخلفية المجلدات التي تغيّرت فقط. ويعيد القراءة الكاملة مرة كل أسبوع.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ vm.scan(full = true) }, enabled = !vm.scanning, modifier = Modifier.padding(vertical = 6.dp)) {
+                Text(if (vm.scanning) "جارٍ الفهرسة…" else "إعادة فهرسة كاملة الآن")
+            }
+
             SectionTitle("فتح الملفات")
             var inApp by remember { mutableStateOf(vm.inApp()) }
             Row(verticalAlignment = Alignment.CenterVertically) {
